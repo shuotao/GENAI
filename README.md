@@ -92,7 +92,7 @@ python3 scripts/session.py new audio.m4a \
 python3 scripts/session.py new audio.m4a --stop-at enhance --enhance
 
 # 英文音檔:不用加參數,語言自動偵測(--lang auto)→ 原文轉錄 → 清理 →
-# Phase B 由 agy headless(Gemini 3.8 Flash)翻成 zh-TW cleaned.md(規則見 CLAUDE.md Gotcha #6)
+# Phase B 由 agy headless(預設 gemini-4-hydrogen-medium,見 config/models.json)翻成 zh-TW cleaned.md(規則見 CLAUDE.md Gotcha #6)
 python3 scripts/session.py new meeting.mp4 --context "講者名, 公司名"
 
 # 也可以在 Claude Code 裡直接用 slash command
@@ -284,9 +284,18 @@ Physics of Insight 網頁支持離線閱覽,不需要 server。直接進入 `web
 | CLI 跑出 `ffmpeg: command not found` | 裝 ffmpeg:`brew install ffmpeg` 或 `apt install ffmpeg` |
 | Python syntax error on `str \| None` | 需要 Python ≥ 3.10。檢查 `python3 --version` |
 | 產出的 `cleaned.md` 字數遠低於原文 | Phase B 違反 95%-105% 量化檢查。檢查 metadata.json 的 `ratio_chinese`,若 < 0.95 建議重跑 |
+| agy 報模型不存在 / 英文場翻譯、圖片理解一開始就失敗 | agy 模型 id 會隨版本下架(2026-12 起全面 Gemini 4)。跑 `agy models` 看實機清單,改 `config/models.json` 一處即可,**不要**在腳本寫死模型 |
+| Web Studio 選 `gemini-4-neon` 回 403/429 | Neon / Carbon 只開放付費層;免費 key 請用 `gemini-4-hydrogen`(預設)或 `gemini-3.5-flash-lite` |
 | 好學生筆記圖像版生不出圖 | 影像生成只能在 Web(自帶 key)/ Antigravity / Gemini CLI 驅動;Claude Code / 純 CLI 走 OAuth login token,無影像通道(原則 5)。流程見 `prompts/image_notes_skill.md` |
 
 更多規範細節見 [`CLAUDE.md`](./CLAUDE.md) 第 § Common Gotchas 章節。
+
+### 🤖 模型與子代理(2026-12-02)
+
+- 所有模型設定集中在 **`config/models.json`**(依據:`docs/model_evals.md` 的 10 組實測 + 盲評);規範見 CLAUDE.md § 模型配置與子代理。
+- Claude Code 子代理在 `.claude/agents/`:`marker-worker`(清 marker)、`publish-auditor`(出版稽核)、`cross-reviewer`(agy Gemini 4 Neon 外部 code review)。
+- Codex CLI 專案設定在 `.codex/config.toml`;外部 review 用 `codex -p review`。
+- 換模型後重跑 eval:`python3 scripts/evals/model_eval.py sessions/<slug>/cleaned.raw.md --out <dir>`。
 
 ---
 
