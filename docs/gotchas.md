@@ -12,6 +12,7 @@
 1. **Groq Whisper prompt 有 896 上限 —— 現在以 UTF-8 bytes 計(2026-11-08 再更正)**
    - **2026-11-08 實測**(同一把 key、3 秒音檔):`'a'*900` → 報 900;`'中'*300` → 報 **900**;`'中'*900` → 報 2700;一段 473 字元的中英混合 prompt → 報 **989** = 它的 UTF-8 byte 數。中文約 **298 字**即滿。
    - **歷史**:2026-04 首次寫「896 bytes」;2026-05 實測訊息為「931 characters」而改成按**字元**裁;到 2026-11 Groq 口徑已變回 bytes(訊息仍寫 "characters"),按字元裁的 473 字 prompt 直接 400、整場轉錄中止。
+   - **2026-12-02 再確認**(REVIT Day1):一段 **363 字元 / 901 bytes** 的 prompt 被 400 拒收,訊息照樣寫 "characters" → **以 bytes 為準,別信訊息字面**。
    - **解法(已內建)**:**永遠按 UTF-8 bytes 裁**,在字元邊界截斷 —— bytes ≥ 字元,所以不論 Groq 用哪種口徑都不會 400。CLI `groq_transcribe.py:truncate_prompt(max_bytes=896)`、Web `studio.js:truncateUtf8/buildGroqPrompt` 同口徑,由 `scripts/tests/test_groq_coverage.py` 守門(含 JS 對照)。人工檢查用 `wc -c`,不是 `wc -m`。
 
 2. **macOS APFS 是 case-insensitive filesystem**

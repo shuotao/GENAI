@@ -48,19 +48,20 @@ def stopat_choices() -> set[str]:
     return {c.strip().strip("\"'") for c in m.group(1).split(",") if c.strip()}
 
 
-def test_every_tool_is_documented() -> list[str]:
+def check_every_tool_is_documented() -> list[str]:
     """T1:docs/tools.md 收錄每一支公開工具。"""
     if not TOOLS_DOC.is_file():
         return [f"缺少 {TOOLS_DOC.relative_to(ROOT)}(工具清單的唯一家)"]
     doc = TOOLS_DOC.read_text(encoding="utf-8")
-    missing = [str(p.relative_to(ROOT)) for p in public_tools()
-               if str(p.relative_to(ROOT)) not in doc]
+    # as_posix:Windows 上 relative_to 會給反斜線,文件寫的是正斜線(2026-12-02 曾因此 63 支全報缺)
+    missing = [p.relative_to(ROOT).as_posix() for p in public_tools()
+               if p.relative_to(ROOT).as_posix() not in doc]
     if missing:
         return [f"docs/tools.md 未收錄 {len(missing)} 支工具:" + ", ".join(missing)]
     return []
 
 
-def test_stopat_matches_code() -> list[str]:
+def check_stopat_matches_code() -> list[str]:
     """T2:CLAUDE.md / README.md 寫的停點集合 == session.py 的 choices。"""
     code = stopat_choices()
     fails = []
@@ -74,10 +75,21 @@ def test_stopat_matches_code() -> list[str]:
     return fails
 
 
+# pytest 入口:必須 assert(回傳 list 會被 pytest 當通過,只發 PytestReturnNotNoneWarning)
+def test_every_tool_is_documented() -> None:
+    fails = check_every_tool_is_documented()
+    assert not fails, fails
+
+
+def test_stopat_matches_code() -> None:
+    fails = check_stopat_matches_code()
+    assert not fails, fails
+
+
 def main() -> int:
     fails: list[str] = []
-    fails += test_every_tool_is_documented()
-    fails += test_stopat_matches_code()
+    fails += check_every_tool_is_documented()
+    fails += check_stopat_matches_code()
     if fails:
         print("[docs-sync] ✗ 文件與程式不同步:", file=sys.stderr)
         for f in fails:

@@ -61,7 +61,7 @@ class S2T(unittest.TestCase):
             p = Path(d) / "transcript.srt"
             p.write_text("1\n00:00:01,000 --> 00:00:02,000\n这个\n", encoding="utf-8")
             subprocess.run([sys.executable, str(ROOT / "scripts/s2t_normalize.py"), str(p), "--in-place"],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertIn("这个", p.read_text(encoding="utf-8"))
 
 

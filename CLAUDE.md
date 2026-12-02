@@ -19,7 +19,7 @@ CLAUDE.md 只留**原則、鐵律與索引**;細節在下列參考檔。每個 s
 
 | 檔案 | 內容 | 什麼時候讀 |
 |---|---|---|
-| [`docs/tools.md`](./docs/tools.md) | **60 支 `scripts/` 工具的唯一清單**(有閘門) | 要找某支工具、或新增工具時 |
+| [`docs/tools.md`](./docs/tools.md) | **63 支 `scripts/` 工具的唯一清單**(有閘門) | 要找某支工具、或新增工具時 |
 | [`docs/architecture.md`](./docs/architecture.md) | Web/CLI 元件、目錄職責、Runtime 依賴、開發指令 | 改架構或要跑起來時 |
 | [`docs/gotchas.md`](./docs/gotchas.md) | 實戰事故紀錄(append-only) | **動 Groq/轉錄/字典/圖片 EXIF 之前必讀** |
 | [`docs/model-routing.md`](./docs/model-routing.md) | 哪個 model/CLI 負責哪一段、實測模型清單、低階模型地雷 | 要派工給別的 CLI/模型時 |
@@ -58,7 +58,31 @@ python3 scripts/session.py new <audio_file> --context "領域專名詞"
 scripts/pipeline_autopilot.sh <audio> --images <dir> --context "…"
 ```
 
-詳細選項見 § Development & Build;規則見 § 核心鐵律;架構原則見下一節。
+詳細選項見 [`docs/architecture.md`](./docs/architecture.md) § Development & Build;規則見 § 核心鐵律;架構原則見下一節。
+
+---
+
+## 開發指令與測試(Commands)
+
+```bash
+# 全套測試(scripts/tests/,unittest 寫法、pytest 可直接跑;無 __init__.py,各測試自行 sys.path 插 scripts/)
+PYTHONIOENCODING=utf-8 python -m pytest scripts/tests -q
+# 單一檔 / 單一測試
+PYTHONIOENCODING=utf-8 python -m pytest scripts/tests/test_placement.py -k Monotonic -q
+PYTHONIOENCODING=utf-8 python scripts/tests/test_groq_coverage.py      # 也可直接執行(unittest.main)
+# 文件同步閘門(提交前必跑;紅燈不得合併)
+PYTHONIOENCODING=utf-8 python scripts/tests/test_docs_sync.py
+# 語法健檢(改 .py / studio.js 後)
+python -m py_compile scripts/*.py scripts/lang/*.py scripts/lang/*/*.py SRT/*.py
+node --check web/studio.js
+```
+
+- **Windows 注意**:主控台是 cp950,印 ✓/✗/emoji 的腳本與測試**一律加 `PYTHONIOENCODING=utf-8`**,否則 `UnicodeEncodeError`。
+  `python3` 可能是 WindowsApps 空殼(docs/gotchas.md #9),手動跑用 `python`;腳本間呼叫一律 `sys.executable`。
+- **依賴**(`requests` 之外):`opencc-python-reimplemented`(`s2t_normalize.py`;缺了 `test_s2t_normalize` 會讓整個 pytest 收集中止)、
+  `Pillow`(圖片工具/`redact_book_images.py`)、`playwright`(`md_to_a4_png.py`)、`google-cloud-firestore`(後台工具,原則 10)、
+  **ffmpeg** 在 PATH(轉錄切段、`extract_frames.py`)、`node`(`test_groq_coverage` 的 JS 對照,無 node 則 skip)。
+  Windows 用 `pip install --user`。
 
 ---
 
@@ -241,6 +265,18 @@ Phase A/B/C/D 都在精修同一份 cleaned.md(A/B 產出、C/D 出版前強制�
 **觸及 Antigravity 帳號配額(429 `Individual quota reached`)時的後備**:描述改 Claude Haiku、校位與翻譯缺口改 Claude Sonnet
 (subagent 只產 JSON,工具驗收匯入),**預設引擎不變**、engine 標籤如實記錄;平行 agy 工人 ≤ 8。流程見 § S4.5.11「配額用盡後備」。
 
+**影片錄影 → 圖文 cleaned.md(2026-12-02 引入;螢幕錄影/線上課程用):插入依「時間」,不靠文字相似度。**
+```
+extract_frames.py --video <mp4> --session <dir> [--min-gap 8 --max-frames 120]   # ffmpeg 場景偵測截圖,frames.json 帶 t_sec
+→ describe_images.py(agy,模型 agy.vision_describe)                             # 可在背景與 Phase B–D 並行(碰不同檔)
+→ dedupe_images.py --session <dir> --report / --apply                             # 影片幀有 90 秒時間閘(MAX_DUP_SEC)
+→ para_times.py --session <dir>                                                    # cleaned.md 每行 ↔ cleaned.srt 時間(單調)
+→ anchors_by_time.py --session <dir> [--max-per-section 3]                         # 依 t_sec 決定插入點 → anchors_time.json
+→ insert_images.py --session <dir> --apply --anchors anchors_time.json,再 --verify
+```
+- **時間閘的由來**:Revit 等軟體操作錄影版型固定,dHash/描述幾乎相同;沒有 90 秒閘時 Day1 51 張被誤併 24 張。
+- 插圖要在 Phase B–D 定稿**之後**跑(para_times 依定稿行號對時間)。
+
 **做法守則:**
 - 多檔批次**一個做完再做下一個**(sequential),不要平行燒算力。
 - 一個階段 = 一支可重用工具(`scripts/lang/`、`scripts/`),需要重跑時是「一行指令」,不是重新請 LLM 做一遍。
@@ -281,6 +317,11 @@ Phase A/B/C/D 都在精修同一份 cleaned.md(A/B 產出、C/D 出版前強制�
 
 主對話(Claude Code)負責路由與最終驗證;**Fable** 只在模型/effort 校正時當 advisor(盲評 + 建議值),不常駐。
 外部審查流程:`cross-reviewer` 跑 Neon → 主對話逐條**驗證**再修(不盲信 findings)→ 重跑 eval/編譯 → commit + push。
+
+**實戰可行的派工型態(2026-12-02 REVIT 課程驗證):** 一個 marker 派一個 `marker-worker`,同 session 內依
+`phase-b → phase-c → phase-d` 循序(清一個驗一個);**長時間工具(轉錄、`extract_frames`/`describe_images`)放背景跑**,
+與文字 phase 並行 —— 兩者寫不同檔(圖片 → `images/`、`image_notes.json`;文字 → `cleaned.md`),不互擾。
+插圖(`para_times` → `insert_images`)則必須等文字定稿後才跑。
 
 ---
 
@@ -393,6 +434,31 @@ heading 形狀不同,若直接出版會不一致:
 - **Why:** 一檔多講者(BIM_MCP_7)直接 `--multipage` 會吞講者 `#`、爆成小節頁、丟開場;收斂到同一
   master 才一致。
 
+**書本出版流程(build/<slug>/book.json 為入口):**
+```
+build/<slug>/book.json(slug/title/shelf/sources/speakers[]/可選 redact)
+→ python scripts/build_book_master.py build --book build/<slug>/book.json      # → build/<slug>/publish.md + toc.json + _imgsrc/
+→ python scripts/redact_book_images.py --book build/<slug>/book.json           # 僅當 book.json 有 "redact"(螢幕錄影必有)
+→ (可選)python scripts/step45_converge.py --book build/<slug>/book.json       # dry-run,不 deploy
+→ scripts/publish_goodedunote.sh build/<slug>/publish.md build/<slug> <slug> build/<slug>/_imgsrc --back-anchor … --back-label …
+→ python scripts/publish_qaqc.py                                                # Step 6 audit 全綠
+```
+- **多堂課程 = 一書、每堂一頁**(`--multipage`,先例 `cs329z`、`revit-mep-course`);新的一堂 = book.json `sources` 尾端追加後重 build,可逐堂累加。
+- 圖片經 `build_book_master` 依 `sources` 序加前綴 `s1-`/`s2-`…(跨堂 `frame_*.png` 撞名),`compress_images` 出版時再攤平進部署夾;
+  `redact.drop` 寫的就是帶前綴的檔名。`build/*/` 下只有 `book.json` 進 git,其餘(publish.md、`_imgsrc/`、`_stage/`)可重建。
+
+**螢幕錄影隱私(2026-12-02 引入):** Teams/會議錄影的側欄會露出**與會者姓名、頭像、聊天內容**。
+公開出版的截圖必須經 book.json `redact` 處理 —— `crop`(只裁仍是 `from_size` 原尺寸的圖,重跑冪等)保留軟體視窗、
+`drop` 剔除整張是名單/聊天的畫面;`redact_book_images.py` 只動 `build/<slug>/`,**`sessions/` 原圖一律不動**。
+出版前人工抽看 `_imgsrc/` 確認無個資殘留(呼應原則 10 的個資鐵律)。
+
+**部署目錄現況(⚠️ deploy 前必讀):** `scripts/publish/goodedunote/public/`(除 `admin/` 外,含 `data.js` 與所有 `<slug>/`)
+**被 gitignore**,換機器或乾淨 clone 時可能整個不存在或殘缺。而 `firebase deploy --only hosting` **以整個 public/ 取代線上整站** ——
+從不完整的 public/ 部署 = 把其他書全部下架。**任何 deploy 前**:
+1. 先從**線上現行 release** 重建 public/:Firebase Hosting REST API 列出現行 version 的檔案清單(含 hash)→ 逐檔下載 → 比對 hash;
+   清單存 `scripts/publish/goodedunote/_live_manifest.json`(gitignored)。
+2. **deploy 前後各比一次檔案數**(本地 public/ vs 線上 release),只允許「新增/更新本書」造成的差異;對不上就停。
+
 ### 原則 9 — 逐步獨立執行、不得打包(2026-06-30 引入)
 
 **每個要求的 step 必須「獨立完成且驗證」後,才能進下一步。嚴禁幻覺式自行打包、一口氣把多步跑完。**
@@ -467,6 +533,13 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 **第 2 層 — 語意幻覺(LLM/agent 判斷,腳本抓不到)**:
 - 「**文法通順但內容虛構**」的段落(例:技術演講開場音樂處冒出「marine oil / 某某海灘 / coffee shop」這種與主題無關的流暢句),charset/前綴都過不了,只能靠 agent 讀內容、對照議程判斷後**列入 drop 清單**再由腳本剔除。
 - 原則:第 1 層能抓的絕不勞動 LLM(見原則 6);第 2 層只挑「機器判不出」的少數送 agent。
+- **Phase B 的第 2 層落點(2026-12-02 定案)**:判定為幻覺的區塊**移出正文**,原文逐段寫進
+  `sessions/<slug>/asr_hallucination_dropped.md` 留稽核(**不要**用 HTML 註解藏在 cleaned.md 裡 —— 會進字數口徑、也會被出版管線帶走)。
+  零省略比率改以**有效輸入**計:`effective_input = input − dropped`,95–105% 對它算;
+  統計寫進 `metadata.json` 的 `phase_b_hallucination_cleanup`(`hallucination_blocks_dropped`、`hallucination_cjk_dropped`、
+  `effective_input_cjk`、`ratio_vs_effective`、稽核檔名、actor)。
+  **好發場景**:Teams/線上課程錄影的實作練習、下課休息時段(講者靜音、學員操作),Whisper 會長出整段流暢但無關的內容
+  (REVIT Day1 丟 54 塊 / 4,712 字、Day2 丟 24 塊 / 3,254 字)。
 
 #### 名稱與專名校正(F1,2026-05 引入)
 
@@ -547,7 +620,7 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 - **寫入**:由使用者在呼叫 CLI 時透過 `--context` 提供,或 Web 端 Step 1 textarea 填寫
   - **活動/年會場次的 context 必須包含每位講者人名、公司/產品名、講題核心專名**(ASR 對專名最不可靠,見核心鐵律 F1;實證 2026-07-11:day2 四場 28 條誤聽全是 context 沒涵蓋的專名)。
 - **儲存**:`sessions/<slug>/context.txt`(本 session 專屬)
-- **讀取**:Groq 轉錄時作為 Whisper prompt(注意 896 上限**以 UTF-8 bytes 計**,中文約 298 字,見 Common Gotchas #1;帶 prompt 可能靜默漏句,已由覆蓋率閘門自動補救,見 #8);Phase B 時作為專名校正參考
+- **讀取**:Groq 轉錄時作為 Whisper prompt(注意 896 上限**以 UTF-8 bytes 計**,中文約 298 字 —— Groq 錯誤訊息寫 "characters" 但實際數 bytes,2026-12-02 一段 363 字元/901 bytes 的 prompt 被拒,見 docs/gotchas.md #1;帶 prompt 可能靜默漏句,已由覆蓋率閘門自動補救,見 #8);Phase B 時作為專名校正參考
 - **生命週期結束**:session 結束,context 就封存在該 session 目錄內,**絕不被下一個 session 自動沿用**
 
 **過去問題案例**:`SRT/context.txt` 長駐專案,是上個 PicCollage meetup 的殘留,卻在處理育兒主題音檔時被自動當 prompt,汙染辨識。升級後此 fallback 已移除(`groq_transcribe.py:129-136`)。
@@ -577,7 +650,7 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 ---
 
 > **Common Gotchas(實戰事故紀錄,append-only)** 已移出至 [`docs/gotchas.md`](./docs/gotchas.md)。
-> 內含:Groq 896 上限(UTF-8 bytes)、**帶 prompt 靜默漏句與覆蓋率閘門**、APFS 大小寫、dict-loader 需 HTTP、LLM 讀 SRT 會動時間軸、
+> 內含:Groq 896 上限(UTF-8 bytes;錯誤訊息的 "characters" 是誤導)、**帶 prompt 靜默漏句與覆蓋率閘門**、APFS 大小寫、dict-loader 需 HTTP、LLM 讀 SRT 會動時間軸、
 > EXIF 轉正、轉錄語言不要硬指定(含 **CLI 英文場閉環**:auto 偵測 → agy 翻 zh-TW)、**吵雜場地的 prompt-echo 幻覺與兩層偵測**、
 > **Windows `python3` 空殼(子程序一律 `sys.executable`)**。
 > 動手前若涉及上述任一主題,先讀該檔。
@@ -647,7 +720,7 @@ Web 使用者 git pull(或瀏覽器下次 reload)
 ## Key Files & Paths
 
 > **`scripts/` 工具已移出本表** → 唯一清單在 [`docs/tools.md`](./docs/tools.md)
-> (60 支,由 `scripts/tests/test_docs_sync.py` 機械守門)。本表只留**非工具**的關鍵路徑。
+> (63 支,由 `scripts/tests/test_docs_sync.py` 機械守門)。本表只留**非工具**的關鍵路徑。
 
 
 | Purpose | Path |
@@ -669,7 +742,7 @@ Web 使用者 git pull(或瀏覽器下次 reload)
 | Context 範例檔 | `/SRT/context.example.txt` |
 | 共用字典 | `/dict/typo_dict*.json`、`/dict/hallucination_prefixes.json`、`/dict/_manifest.json` |
 | 字典載入器 | `/dict/load.py`(Python)、`/web/dict-loader.js`(Web,cache busting 版) |
-| **工具清單(唯一家,有閘門)** | `/docs/tools.md`(60 支公開工具一行說明;由 `scripts/tests/test_docs_sync.py` 守門) |
+| **工具清單(唯一家,有閘門)** | `/docs/tools.md`(63 支公開工具一行說明;由 `scripts/tests/test_docs_sync.py` 守門) |
 | **多模型角色分工 SSoT** | `/docs/model-routing.md`(哪個 model/CLI 負責哪一段、哪些 live 哪些仍是規劃) |
 | **SSoT 規則文件** | `/prompts/qaqc_core_rules.md`(Phase A/B、Step 3/4 的核心鐵律) |
 | **出版 QAQC SSoT**(最大一份,781 行) | `/prompts/publish_qaqc.md`(Step 4.5 出版前 + Step 6 出版後;§ S4.5.x / § S6.x) |

@@ -17,7 +17,8 @@
 ### 1. 環境需求
 - **Python ≥ 3.10**(scripts 用了 PEP 604 `str | None` 語法)
 - **ffmpeg**:`brew install ffmpeg` / `apt install ffmpeg`
-- **Python packages**:`pip install requests`
+- **Python packages**:`pip install requests opencc-python-reimplemented Pillow playwright`(後台工具另需 `google-cloud-firestore`;Windows 用 `--user`)
+- **測試**:`PYTHONIOENCODING=utf-8 python -m pytest scripts/tests -q`(單一測試加 `-k <name>`;完整指令見 CLAUDE.md § 開發指令與測試)
 - **API Keys**:
   - Groq(轉錄):[console.groq.com/keys](https://console.groq.com/keys)(免費)
   - Gemini(校稿 + 筆記):[aistudio.google.com/apikey](https://aistudio.google.com/apikey)(免費)
@@ -129,7 +130,20 @@ python3 scripts/session.py new meeting.mp4 --context "講者名, 公司名"
 # 圖片自動壓縮 + EXIF 轉正後才上傳(省 Firebase 流量)
 scripts/publish_goodedunote.sh <cleaned.md> <workdir> <slug> [圖片來源目錄] [--cover IMG.jpg] [--tagline "…"]
 # → https://goodedunote.web.app/<slug>/(只動 goodedunote 的 hosting,不碰 /web)
+
+# 多場/多堂「書」:以 build/<slug>/book.json 為入口(多堂課程 = 一書每堂一頁,可逐堂追加)
+python scripts/build_book_master.py build --book build/<slug>/book.json
+python scripts/redact_book_images.py --book build/<slug>/book.json   # 螢幕錄影必跑:裁掉與會者姓名/頭像/聊天
+scripts/publish_goodedunote.sh build/<slug>/publish.md build/<slug> <slug> build/<slug>/_imgsrc --back-anchor … --back-label …
+python scripts/publish_qaqc.py
 ```
+
+> ⚠️ **deploy 前必讀**:`scripts/publish/goodedunote/public/`(除 `admin/`)被 gitignore,本機可能不完整;
+> hosting deploy 會**整站取代** → 先從線上 release 重建 public/ 並比對檔案數再 deploy(CLAUDE.md 原則 8「部署目錄現況」)。
+> 螢幕錄影的截圖隱私處理見 CLAUDE.md 原則 8「螢幕錄影隱私」。
+
+**影片錄影 → 圖文 cleaned.md**(線上課程/操作錄影;插圖依時間,不靠文字相似度,詳見 CLAUDE.md 原則 6):
+`extract_frames.py` → `describe_images.py` → `dedupe_images.py`(90 秒時間閘)→ `para_times.py` → `anchors_by_time.py` → `insert_images.py --apply/--verify`
 
 ---
 
@@ -207,7 +221,7 @@ GitHub Pages 部署版:`https://shuotao.github.io/GENAI/web/studio.html`
 ## 🗺️ 文件地圖(2026-10-12 重構後)
 
 權威規範在 [`CLAUDE.md`](./CLAUDE.md);它只留原則與索引,細節在 `docs/`:
-[`tools.md`](./docs/tools.md)(**60 支工具的唯一清單**,有閘門)、
+[`tools.md`](./docs/tools.md)(**63 支工具的唯一清單**,有閘門)、
 [`architecture.md`](./docs/architecture.md)、
 [`gotchas.md`](./docs/gotchas.md)(實戰踩坑紀錄)、
 [`model-routing.md`](./docs/model-routing.md)(多模型/跨 CLI 分工)、
@@ -326,16 +340,19 @@ Physics of Insight 網頁支持離線閱覽,不需要 server。直接進入 `web
 
 | 症狀 | 原因與解法 |
 |------|-----------|
-| `scripts/session.py` 跑到一半出 400 error 且 context 很長 | Groq Whisper prompt 上限 896 **以 UTF-8 bytes 計**(中文約 298 字;見 docs/gotchas.md #1)。腳本已自動按 bytes 裁切;且主轉錄預設不送 prompt(#8) |
+| `scripts/session.py` 跑到一半出 400 error 且 context 很長 | Groq Whisper prompt 上限 896 **以 UTF-8 bytes 計**(中文約 298 字;錯誤訊息寫 "characters" 是誤導,見 docs/gotchas.md #1)。腳本已自動按 bytes 裁切;且主轉錄預設不送 prompt(#8) |
 | Web Studio 的 domain 下拉選單空白 | 用 `file://` 開啟時 fetch 被擋。改用 `python3 -m http.server 8080` |
 | CLI 跑出 `ffmpeg: command not found` | 裝 ffmpeg:`brew install ffmpeg` 或 `apt install ffmpeg` |
+| Windows 跑腳本/測試出 `UnicodeEncodeError: 'cp950'` | 主控台 cp950 印不出 ✓/emoji → 前面加 `PYTHONIOENCODING=utf-8` |
+| pytest 一開始就 `SystemExit: 需要 opencc` | `pip install --user opencc-python-reimplemented` |
+| 影片截圖去重把不同畫面併掉 | 軟體操作錄影版型固定;`dedupe_images.py` 對有 `t_sec` 的幀有 90 秒時間閘,確認截圖來自 `extract_frames.py`(frames.json 帶 t_sec) |
 | Python syntax error on `str \| None` | 需要 Python ≥ 3.10。檢查 `python3 --version` |
 | 產出的 `cleaned.md` 字數遠低於原文 | Phase B 違反 95%-105% 量化檢查。檢查 metadata.json 的 `ratio_chinese`,若 < 0.95 建議重跑 |
 | agy 報模型不存在 / 英文場翻譯、圖片理解一開始就失敗 | agy 模型 id 會隨版本下架(2026-12 起全面 Gemini 4)。跑 `agy models` 看實機清單,改 `config/models.json` 一處即可,**不要**在腳本寫死模型 |
 | Web Studio 選 `gemini-4-neon` 回 403/429 | Neon / Carbon 只開放付費層;免費 key 請用 `gemini-4-hydrogen`(預設)或 `gemini-3.5-flash-lite` |
 | 好學生筆記圖像版生不出圖 | 影像生成只能在 Web(自帶 key)/ Antigravity / Gemini CLI 驅動;Claude Code / 純 CLI 走 OAuth login token,無影像通道(原則 5)。流程見 `prompts/image_notes_skill.md` |
 
-更多規範細節見 [`CLAUDE.md`](./CLAUDE.md) 第 § Common Gotchas 章節。
+更多實戰踩坑見 [`docs/gotchas.md`](./docs/gotchas.md);規範以 [`CLAUDE.md`](./CLAUDE.md) 為準。
 
 ### 🤖 模型與子代理(2026-12-02)
 

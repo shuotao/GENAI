@@ -68,7 +68,7 @@ CLI 與 Web 共用同一份資料來源:
 
 - **Python ≥ 3.10**(scripts 用了 PEP 604 `str | None` 語法)
 - **ffmpeg**(Groq 轉錄前切段所需):`brew install ffmpeg` 或 `apt install ffmpeg`
-- **Python packages**:標準庫 + `requests`(`pip install requests`)。核心腳本刻意用 `urllib` 呼叫 Gemini、`requests` 呼叫 Groq,避免 Gemini/Groq SDK 依賴
+- **Python packages**:標準庫 + `requests`,另需 `opencc-python-reimplemented`(s2t_normalize)、`Pillow`(圖片工具)、`playwright`(md_to_a4_png)、`google-cloud-firestore`(後台工具)。核心腳本刻意用 `urllib` 呼叫 Gemini、`requests` 呼叫 Groq,避免 Gemini/Groq SDK 依賴
 - **網路連線**:呼叫 Groq(`api.groq.com`)與 Gemini(`generativelanguage.googleapis.com`)API
 
 ---
