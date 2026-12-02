@@ -12,6 +12,29 @@ It is the **single authoritative specification** for all AI-assisted workflows i
 
 ---
 
+## 文件索引(2026-10-12 重構)
+
+CLAUDE.md 只留**原則、鐵律與索引**;細節在下列參考檔。每個 session 都會載入本檔,
+所以參考資料搬出去是為了讓開場成本對得起它的用處。
+
+| 檔案 | 內容 | 什麼時候讀 |
+|---|---|---|
+| [`docs/tools.md`](./docs/tools.md) | **60 支 `scripts/` 工具的唯一清單**(有閘門) | 要找某支工具、或新增工具時 |
+| [`docs/architecture.md`](./docs/architecture.md) | Web/CLI 元件、目錄職責、Runtime 依賴、開發指令 | 改架構或要跑起來時 |
+| [`docs/gotchas.md`](./docs/gotchas.md) | 實戰事故紀錄(append-only) | **動 Groq/轉錄/字典/圖片 EXIF 之前必讀** |
+| [`docs/model-routing.md`](./docs/model-routing.md) | 哪個 model/CLI 負責哪一段、實測模型清單、低階模型地雷 | 要派工給別的 CLI/模型時 |
+| [`config/models.json`](./config/models.json) · [`docs/model_evals.md`](./docs/model_evals.md) | **模型配置 SSoT**(腳本經 `scripts/model_registry.py` lazy 讀)與實測依據 | 換模型/調 effort 時(見 § 模型配置與子代理) |
+| [`docs/admin-backend.md`](./docs/admin-backend.md) | 營運後台(原則 10 的細節) | 碰 admin/ 或名冊時 |
+| [`docs/eval-good-student-notes.md`](./docs/eval-good-student-notes.md) | skill 評測報告(Tier 0/1 + 實跑觀察) | 要改 SKILL.md 或評測時 |
+| [`prompts/qaqc_core_rules.md`](./prompts/qaqc_core_rules.md) | **SSoT**:Phase A/B、Step 3/4 規則(§ R1–R8) | 校稿時 |
+| [`prompts/publish_qaqc.md`](./prompts/publish_qaqc.md) | **SSoT**(781 行,最大):Step 4.5 + Step 6(§ S4.5.x / § S6.x) | 出版時 |
+| [`prompts/image_notes_design.md`](./prompts/image_notes_design.md) · [`image_notes_skill.md`](./prompts/image_notes_skill.md) | 圖像視角筆記設計與流程 | 做圖像版時 |
+
+**提交前跑一次 `python3 scripts/tests/test_docs_sync.py`** —— 它斷言工具清單與
+`--stop-at` 集合跟程式一致,紅燈不得合併(§ 文件同步守則)。
+
+---
+
 ## Project Overview
 
 **"The Physics of Insight"** is a dual-purpose project:
@@ -99,9 +122,13 @@ sessions/
     notes_<identity>.md     # (選)好學生筆記
     corrections.json        # 本 session 手動校正紀錄(待人工推送至 dict/)
     metadata.json           # 字數比率、耗時、統計
-    .phase_b_pending.json   # (CLI engine 模式)Phase B 待 agent 接手的 marker
-    .step_3_pending.json    # (CLI engine 模式)Step 3 待 agent 接手的 marker
-    .step_4_pending.json    # (CLI engine 模式)Step 4 待 agent 接手的 marker
+    .phase_b_pending.json      # (CLI engine 模式)Phase B 待 agent 接手的 marker
+    .phase_c_pending.json      # Phase C 標點正規化(§ R7)
+    .phase_d_pending.json      # Phase D 通順/hook(§ R8)
+    .images_pending.json       # (--images 時)圖片理解,describe_images.py 完成後自刪
+    .image_insert_pending.json # (--images 時)自動插圖(§ S4.5.11)
+    .step_3_pending.json       # (選)Step 3 待 agent 接手的 marker
+    .step_4_pending.json       # (選)Step 4 待 agent 接手的 marker
 ```
 
 ### 原則 5 — Engine Routing(誰開的就由誰執行)
@@ -142,7 +169,7 @@ marker 流程;`--force-api` 是唯一逃生口(session.py 在 engine=api 路徑�
 | Web (studio.html) | 使用者貼 user-supplied API key | 使用者貼 user-supplied API key |
 | **Antigravity CLI headless(被 Claude Code 指揮)** | **自帶 OAuth login(`antigravity -p`)** | —(不經 Groq) |
 
-**Antigravity headless 通道(2026-07-05 引入):** `antigravity -p`(別名 `agy -p`)走
+**Antigravity headless 通道(2026-07-05 引入):** `antigravity -p`(別名 `agy -p`;**`-p` 須放在所有旗標之後**)走
 Antigravity 自己的 OAuth login,屬合法 CLI 授權通道;「腳本禁打 Gemini API」守門
 只擋 API key 通道。`describe_images.py` 以此通道做圖片理解,單引擎 + 熔斷
 (規則見 prompts/publish_qaqc.md § S4.5.11)。2026-10-22 起 `agy_zhtw.py` 也走此通道做
@@ -188,7 +215,7 @@ Phase A/B/C/D 都在精修同一份 cleaned.md(A/B 產出、C/D 出版前強制�
 
 - `.phase_c_pending.json`(stage `phase-c`,SSoT § R7):先跑確定性工具 `scripts/normalize_punctuation.py --in-place`(全形化),再依 § R7.2 補全形冒號;完成後刪 marker、`metadata.json` 的 `qaqc.phase_c.status` 改 `done`。
 - `.phase_d_pending.json`(stage `phase-d`,SSoT § R8):依 § R8 補內容指涉型 hook,零省略 1:1;完成後刪 marker、`qaqc.phase_d.status` 改 `done`。
-- **出版閘**:`scripts/prepublish_gate.py`(由 `publish_goodedunote.sh` 開頭呼叫)會擋下「2.2/2.5 未 done、marker 殘留、或正文仍有 CJK 語境半形標點」的出版。
+- **出版閘**:`scripts/prepublish_gate.py`(由 `publish_goodedunote.sh` 開頭呼叫)會擋下「2.2/2.5 未 done、marker 殘留、正文仍有 CJK 語境半形標點,或出現 `[文字](網址)` 連結語法(§ S6.14 — 本管線只支援裸網址自動連結)」的出版。
 
 ### 原則 6 — 算力分工:確定性工作用工具,LLM 只做判斷(2026-05 引入)
 
@@ -202,6 +229,18 @@ Phase A/B/C/D 都在精修同一份 cleaned.md(A/B 產出、C/D 出版前強制�
 **Why:** 2026-05 處理 Koshi Cafe 四檔時,使用者明確要求「以省 LLM 算力為目標、善用工具、用完一個再做下一個」。
 照此把轉錄/清理/合併/出版全交給腳本,LLM 只做翻譯與名稱判斷,又快又省。
 
+**影像四角色鏈範例(規劃,SSoT § S4.5.11):** Antigravity 讀簡報 → **Codex** 找插入位(只補
+`propose_anchors.py` 標低信心的 tail)→ **Haiku** 驅動 `insert_images.py --apply` → **Opus** 驗證。
+**插入/去重/驗證永遠留在確定性工具,LLM 絕不放 bytes**——這正是本原則:找位置是判斷(LLM),把圖放進去是機械(工具)。
+
+**圖片 stage 現行引擎(2026-11-22 起):Gemini 4 Hydrogen 單引擎全包。** 描述(`describe_images.py`,
+預設 `config/models.json` `agy.vision_describe`)與逐張三立場校位(`anchor_review.py review`,`agy.anchor_review`)都走 Antigravity headless
+同一模型,**取代**先前的三向分工(Sonnet OCR / Haiku 聽眾 / Codex terra 講者)與 Sonnet 分組覆核等分批任務;
+`anchor_review.py merge` R1–R5、`insert_images.py`、`placement_check.py` 照舊做機械驗收。
+角色分工細節以 [`docs/model-routing.md`](./docs/model-routing.md) 為準。
+**觸及 Antigravity 帳號配額(429 `Individual quota reached`)時的後備**:描述改 Claude Haiku、校位與翻譯缺口改 Claude Sonnet
+(subagent 只產 JSON,工具驗收匯入),**預設引擎不變**、engine 標籤如實記錄;平行 agy 工人 ≤ 8。流程見 § S4.5.11「配額用盡後備」。
+
 **做法守則:**
 - 多檔批次**一個做完再做下一個**(sequential),不要平行燒算力。
 - 一個階段 = 一支可重用工具(`scripts/lang/`、`scripts/`),需要重跑時是「一行指令」,不是重新請 LLM 做一遍。
@@ -209,73 +248,8 @@ Phase A/B/C/D 都在精修同一份 cleaned.md(A/B 產出、C/D 出版前強制�
 
 ---
 
-## Architecture
-
-### Web Component (`/web`)
-
-- **`index.html`**: Main single-page interface with 13 core sections, Intersection Observer, iframe drawer
-- **`studio.html` + `studio.js`**: 好學生筆記工作室 — 4-step client-side AI pipeline
-  - Step 1: Upload audio → Groq Whisper transcription → SRT
-  - Step 2: QAQC cleanup + Gemini polish (editable preview/edit tabs)
-  - Step 3: Keyword-driven knowledge supplement
-  - Step 4: Identity-based Good Student Notes generation
-- **`dict-loader.js`**: 從 `/dict/*.json` fetch 共用字典(CLI/Web 對齊)
-- **`config.local.js`**: Local API keys (gitignored), auto-loaded on dev
-- **`config.local.example.js`**: Template for other users
-- Step 4 末端支援 **匯出 Session ZIP**,解壓後結構與 CLI 的 `sessions/<slug>/` 同構
-
-### CLI Skill (`/.claude/skills/good-student-notes`)
-
-- **`SKILL.md`**: Skill 定義,使用者透過 `/good-student-notes` 呼叫
-- **`scripts/groq_transcribe.py`**: Groq Whisper 單檔轉錄(從 `.env` 讀 key,只從輸入檔同目錄讀 context.txt)
-
-### Shared Scripts (`/scripts`)
-
-- **`session.py`**: Pipeline 統籌器 — `python3 scripts/session.py new <audio> [--context] [--domain] [--identity]`
-- **`qaqc_phase_b.py`**: Gemini-powered Phase B(支援 merged 與 structured 兩模式)
-- **`lang/`**: 多語系轉錄/清理腳本(見 `scripts/lang/README.md`)。目前有 `it/`(義大利文,歷史參考)、`en/`(英文)、`ja/`(日文);跨語系格式工具(`srt_clean_md.py`、`vtt_to_txt.py`)放 `lang/` 根
-
-### SRT Component (`/SRT`)
-
-- **`transcribe.py`**: Standalone Python transcription tool (interactive mode)
-- **`qaqc_srt.py`**: Phase A 清理 + `--structured` 模式的結構保留型校稿排程器
-- **`context.example.txt`**: Context 格式範例(僅供參考,不會自動載入)
-
-### Shared Dictionaries (`/dict`)
-
-CLI 與 Web 共用同一份資料來源:
-
-- **`typo_dict.json`**: 通用錯字(目前 3 組)
-- **`typo_dict.<domain>.json`**: 領域字典(目前有 `parenting`,19 組)
-- **`hallucination_prefixes.json`**: Whisper 幻覺段落前綴(11 組,統一基準)
-- **`load.py`**: Python 載入器(`load_typo_dict(domain=...)`)
-- **`_manifest.json`**: Web 端查可用 domain 的清單
-
-### Sessions (`/sessions`)
-
-所有處理過的音檔產物容器(見原則 4)。CLI 產出與 Web ZIP 匯出同構。
-
-### Docs (`/docs`)
-
-- **`origin-story.md`**: 專案緣起的好學生筆記,本工具的設計藍本
-
-### API Keys
-
-- Stored in project root `.env` (gitignored)
-- Format:
-  ```
-  GROQ_API_KEY=<your-key>
-  GEMINI_API_KEY=<your-key>
-  ```
-
-### Runtime Dependencies
-
-- **Python ≥ 3.10**(scripts 用了 PEP 604 `str | None` 語法)
-- **ffmpeg**(Groq 轉錄前切段所需):`brew install ffmpeg` 或 `apt install ffmpeg`
-- **Python packages**:標準庫 + `requests`(`pip install requests`)。核心腳本刻意用 `urllib` 呼叫 Gemini、`requests` 呼叫 Groq,避免 Gemini/Groq SDK 依賴
-- **網路連線**:呼叫 Groq(`api.groq.com`)與 Gemini(`generativelanguage.googleapis.com`)API
-
----
+> **架構與開發指令**(Web/CLI 各元件、目錄職責、Runtime 依賴、本機開發與 build 指令)
+> 已移出至 [`docs/architecture.md`](./docs/architecture.md)。
 
 ## 模型配置與子代理(2026-12-02 引入)
 
@@ -285,7 +259,8 @@ CLI 與 Web 共用同一份資料來源:
 | 用途 | 通道 | 目前值 | 依據 |
 |---|---|---|---|
 | 英文場 Phase B 翻譯 | agy | `gemini-4-hydrogen-medium`(第 3 次重試 → `gemini-4-neon-medium`) | eval 盲評第 1 |
-| 圖片理解 `describe_images.py` | agy | `gemini-4-hydrogen-medium` | 未實測,沿用 |
+| 圖片理解 `describe_images.py` | agy | `gemini-4-hydrogen-medium`(`agy.vision_describe`;清單裡沒有就依 `agy.vision_describe_fallback` 退而求其次) | 未實測,沿用 |
+| 逐張三立場校位 `anchor_review.py review` | agy | `gemini-4-hydrogen-medium`(`agy.anchor_review`) | 與描述同模型 |
 | 外部 code review | agy | `gemini-4-neon-high`(卡住 → `gemini-4-carbon-high`) | 官方定位 |
 | API 通道文字(cron / Web) | Gemini API | `gemini-4-hydrogen` → `gemini-3.5-flash-lite`;付費選 `gemini-4-neon` | 免費層可用 |
 | API 影像 | Gemini API | `gemini-nano-banana-2.1` | 官方 media model |
@@ -309,51 +284,6 @@ CLI 與 Web 共用同一份資料來源:
 
 ---
 
-## Development & Build
-
-### Web Development
-
-```bash
-# Simply open in browser (no server needed)
-open web/index.html
-
-# 或 serve on HTTP(dict-loader.js 需要 HTTP 才能 fetch /dict/*.json;
-# file:// 協議下會 fallback 到硬寫字典)
-cd web && python3 -m http.server 8080
-# 或從專案根:  python3 -m http.server 8080  → http://localhost:8080/web/studio.html
-```
-
-**Deployment**: GitHub Pages — `https://shuotao.github.io/GENAI/web/index.html`
-
-### CLI Skill Usage
-
-```bash
-# In Claude Code (推薦):
-/good-student-notes <audio_file>
-/good-student-notes <audio_file> 建築師
-/good-student-notes <audio_file> 建築師 --context "糖果家好好睡, 語嫣, RIE 教養" --domain parenting
-
-# 直接呼叫統籌器(同等效果):
-python3 scripts/session.py new <audio_file> \
-    --context "領域專名詞" \
-    --domain parenting \
-    --identity 建築師
-
-# 單純做 Phase A(不校稿):
-python3 SRT/qaqc_srt.py <in.srt> -o <out.srt> --domain parenting
-
-# 結構保留型校稿(時間軸零變動):
-python3 SRT/qaqc_srt.py <in.srt> -o <out.srt> --structured --domain parenting
-```
-
-### SRT Standalone Processing
-
-```bash
-cd SRT
-python3 transcribe.py          # Interactive mode(既有互動模式)
-```
-
----
 
 ## 五步驟產物定位(R6)
 
@@ -365,7 +295,7 @@ python3 transcribe.py          # Interactive mode(既有互動模式)
 | **Phase D**(Step 2 內) | (精修 cleaned.md) | **通順 / hook**:除接續詞外,補「內容指涉型 hook」(回指/框架/轉折/列點/過場/復述/收束)做前後句承接,零省略。SSoT: [`§ R8`](./prompts/qaqc_core_rules.md) | cleaned.md 出版前的**強制門**(見原則 9) |
 | Step 3 | `enhanced.md` | 專有名詞補充後的稿(非身份置入) | 對內容陌生、需要術語百科 |
 | Step 4 | `notes_<立場>.md` | 立場置入的好學生筆記 | 想用自己視角吸收內容 |
-| **Step 4.5** | (檢查報告) | **出版前 QAQC**:確認 cleaned.md/toc.json 結構合規(SSoT: [`prompts/publish_qaqc.md § S4.5`](./prompts/publish_qaqc.md)) | 出版前驗收,避免 markdown 不支援的語法、圖檔 `<>` 包覆、漏 toc 等問題 |
+| **Step 4.5** | (檢查報告 + `build/<slug>/publish.md`) | **出版前 QAQC + 場次狀態收斂**:先 `classify_session.py` 判 A/B/C(分類後停等確認),`build_book_master.py` 把拆檔/一檔多講者都收斂成同一 canonical master,`step45_converge.py` dry-run 驗 `session==toc==##`(SSoT: [`§ S4.5` / `§ S4.5.13`](./prompts/publish_qaqc.md)) | 出版前驗收 + 確保拆檔與一檔多講者出版一致;避免 markdown 不支援語法、圖檔 `<>` 包覆、漏 toc |
 | Step 5 | `<slug>.html` + 線上網址 | **分頁式 HTML 出版稿,deploy 到 Firebase `goodedunote` 專案** | 要把筆記做成可分享的網頁 |
 | **Step 6** | (審查報告) | **出版後 QAQC**:自動 audit 三本書是否一致(`python3 scripts/publish_qaqc.py`) | 統一書架回連、data.js 完整、OG meta、視覺一致性 |
 
@@ -374,7 +304,10 @@ Web 的差異化定位(未來):**圖像視角好學生筆記** —— 用影像�
 **完整設計 SSoT 見 [`prompts/image_notes_design.md`](./prompts/image_notes_design.md)**
 (兩階段生成法、4 視角類比庫、prompt 模板、6 色語義系統)。
 
-目前尚未實作,列為 **P3**;實作前 Web/CLI 的 Step 4 輸出應文字面一致。**重要:此功能只能在
+**狀態(2026-10-12 更正):CLI 兩階段流程已實作** —— `scripts/image_notes_session.py`(note/notes)
++ `scripts/md_to_a4_png.py`(Playwright 產 A4 底稿)+ `.agent/workflows/`、`.gemini/commands/` 入口
++ 流程 SSoT `prompts/image_notes_skill.md` 皆在 repo 內。先前標註「P3,未實作」與事實不符。
+未實作的只剩「Web studio 內的圖像版」。**重要:生圖這一段只能在
 Web(使用者自帶 API key)+ Antigravity(IDE 可呼叫 Gemini 影像)驅動,CLI 因走 OAuth login token
 無法驅動影像 API(見原則 5 + Auth 雙軌表)**。影像引擎:主走 Gemini `gemini-nano-banana-2.1`
 (Nano Banana),Web 另規劃 OpenAI/Codex image(gpt-image,使用者自帶 OpenAI key 才出現)選項。
@@ -435,15 +368,55 @@ Step 5 只在 `goodedunote` 專案的 hosting 上新增/更新該篇 `<slug>/`,�
 - **Why:** 2026-07-05 把單一講者一場心得硬切成 16 碎頁 / 3 章,連續敘事被切、內容跳接。
   拆分依「講者數」而非主題標題,單人一場就是一整篇。違反由 § S6.8(單篇不得有 session 檔)擋。
 
+**補述層(2026-08-31 引入,SSoT § S4.5.15):** 逐字稿之外可疊一層**補述層** —— 原文一字不改,
+在講到某項技術的句子後插入 `>` 引用框標注它對應到哪張看板卡/domain/skill/檔案,另附清單附錄
+(先例:`bim-mcp-8` 場 01)。`md_to_html` 已原生渲染 blockquote/表格/清單/`---`;
+`insert_images` 的**錨點行空間會排除補述層**,圖只插在講者段落後(零省略驗證仍涵蓋補述框)。
+**段落模型仍是「一段落 = 一行」**:`md_to_html.parse()` 會丟掉空行,非 blockquote 的軟斷行
+無從判斷段界,跨行 `**粗體**` 也會配不起來 → 由 `prepublish_gate` (3c) 擋下,來源要把軟斷行併掉
+(blockquote 內則由 render_blocks 併行處理,不受此限)。
+**每個 session 檔仍只能有一個 `#`**(講題行)—— `#` 數是 `classify_session` 判 State A/B 的訊號,
+補述層與附錄的標題一律從 `##` 起。
+
+**Step 4.5 場次狀態分類與收斂(2026-07-19 引入,SSoT § S4.5.13):** 錄音來源有兩型態,`cleaned.md`
+heading 形狀不同,若直接出版會不一致:
+- **State A 拆檔**(N 目錄、每檔 1 個 `#`)/ **State B 一檔多講者**(單檔多個 `#` + 首個 `#` 前的
+  `##` 開場 run)/ **State C 單一講者**(1 個 `#`)。由 `scripts/classify_session.py` 確定性判別,
+  **分類後停、人工確認場數再往下**(原則 9)。
+- A 與 B **都先經 `scripts/build_book_master.py` 收斂成同一 canonical master**(檔頂恰一個 `#`、
+  一串 `## 第 N 場 · 類別｜講者`、子標 `###`、`count(##)==toc==場數`),走同一 `emit_canonical` →
+  骨架位元等價,Step 5/6 一視同仁。取代寫死的 `build_genai2026_day1/day2.py`。**主持人開場 = 第 0 場**
+  (否則被 `md_to_html.parse()` 當 front-matter 靜默丟)。
+- `scripts/step45_converge.py --book build/<slug>/book.json` 做 dry-run 收斂 loop(`classify → build →
+  prepublish_gate → md_to_html → 結構檢查 session==toc==##`),遇非零即停、**不 deploy**;
+  `publish_goodedunote.sh` 加 `DRY_RUN=1` 停在部署前。
+- **Why:** 一檔多講者(BIM_MCP_7)直接 `--multipage` 會吞講者 `#`、爆成小節頁、丟開場;收斂到同一
+  master 才一致。
+
 ### 原則 9 — 逐步獨立執行、不得打包(2026-06-30 引入)
 
 **每個要求的 step 必須「獨立完成且驗證」後,才能進下一步。嚴禁幻覺式自行打包、一口氣把多步跑完。**
 必須一步一步驅動出「該用的工具、該走的流程、該套的規範」,以確保輸出一致、可重跑、可稽核,並避免濫用 token。
 
 - **機械步驟一律走工具**(呼應原則 6),**判斷步驟走 marker 交對話 agent**(呼應原則 5);發現自己在用 LLM 重複做機械事 → 停下改用工具。
-- **marker 依賴鏈逐一清除**:`phase-b → phase-c → phase-d → step-3 → step-4`,清一個、驗一個(字數/全形/段落數等),再清下一個。
+- **marker 依賴鏈逐一清除**:`phase-b → phase-c → phase-d →(images → image-insert,帶 `--images` 時)→ step-3 → step-4`,
+  清一個、驗一個(字數/全形/段落數/圖片分佈等),再清下一個。
 - **Phase C / Phase D 是 cleaned.md 出版前的強制門**(原 Step 2.2/2.5;與 Phase A/B 同屬 Step 2 內部、精修同一份 cleaned.md):SSoT [`§ R7`](./prompts/qaqc_core_rules.md) / [`§ R8`](./prompts/qaqc_core_rules.md);由 `scripts/prepublish_gate.py` 在 `publish_goodedunote.sh` 開頭把關,未過不得進 Step 5/6。
 - **Why**:2026-06 多場校稿出版時確認,批次打包、一次跑完多步會造成品質崩壞與 token 濫用;拆成獨立可驗收的 step、各自用對工具,結果才一致。
+
+---
+
+### 原則 10 — 後台是出版層的第三個面,與名冊來源嚴格分離(2026-09-01 引入)
+
+`goodedunote.web.app/admin/` 是**營運後台**(文章點擊統計 + 電子報通訊錄),
+與 Step 5 出版層共用同一個 Firebase 專案與 hosting,但職責不同。四條鐵律:
+
+1. **GWS 唯讀** —— 名冊來源 `~/Desktop/GWS/data/` 只讀不寫;正規化語義一律 import GWS 的 `_common.py`,絕不自行重寫(重寫必漂移,漂移 = 黑名單靜默失效)。
+2. **個資與憑證不進 git** —— `subscribers` 只存 Firestore;金鑰在 `.secrets/`、匯出在 `exports/`,皆 gitignore。
+3. **分眾是查詢,不是名單** —— 由 `events.category` + `eventDate` 即時算出;新增報名種類 = 後台新增事件,**不改程式**。
+4. **報名事件與名單軌跡不可互相偽裝**;**前端不做權限判斷**(非白名單必須拿到 Firestore `permission-denied`,不是被 CSS 藏起來)。
+
+> 完整說明(資料表對照、三支工具、firestore.rules 設計)見 [`docs/admin-backend.md`](./docs/admin-backend.md)。
 
 ---
 
@@ -534,7 +507,7 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 5. 類比必須在邏輯上合理且有意義
 6. 補充區塊上下各保留一個空行
 
-> **圖像視角版(P3,未實作)**:以上是**文字版**好學生筆記規範。另有「圖像視角版」——
+> **圖像視角版(CLI 兩階段已實作;Web 版未實作)**:以上是**文字版**好學生筆記規範。另有「圖像視角版」——
 > 把內容**不破壞地**疊上專業視角的手寫風格註解**影像**,完整設計見
 > [`prompts/image_notes_design.md`](./prompts/image_notes_design.md)。它只在 Web + Antigravity
 > 可驅動(見原則 5 + Auth 雙軌表),目前 Step 4 實作仍為文字版。
@@ -574,7 +547,7 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 - **寫入**:由使用者在呼叫 CLI 時透過 `--context` 提供,或 Web 端 Step 1 textarea 填寫
   - **活動/年會場次的 context 必須包含每位講者人名、公司/產品名、講題核心專名**(ASR 對專名最不可靠,見核心鐵律 F1;實證 2026-07-11:day2 四場 28 條誤聽全是 context 沒涵蓋的專名)。
 - **儲存**:`sessions/<slug>/context.txt`(本 session 專屬)
-- **讀取**:Groq 轉錄時作為 Whisper prompt(注意 896 **字元**上限,見 Common Gotchas #1);Phase B 時作為專名校正參考
+- **讀取**:Groq 轉錄時作為 Whisper prompt(注意 896 上限**以 UTF-8 bytes 計**,中文約 298 字,見 Common Gotchas #1;帶 prompt 可能靜默漏句,已由覆蓋率閘門自動補救,見 #8);Phase B 時作為專名校正參考
 - **生命週期結束**:session 結束,context 就封存在該 session 目錄內,**絕不被下一個 session 自動沿用**
 
 **過去問題案例**:`SRT/context.txt` 長駐專案,是上個 PicCollage meetup 的殘留,卻在處理育兒主題音檔時被自動當 prompt,汙染辨識。升級後此 fallback 已移除(`groq_transcribe.py:129-136`)。
@@ -585,7 +558,9 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 
 1. `python3 scripts/session.py new <audio>` → 建立 `sessions/<slug>/`
 2. 執行:symlink audio → 寫 context → Groq 轉錄 → Phase A → Phase B(選)→ Step 3(選)→ Step 4(選)→ Step 5 出版(選)
-3. 使用 `--stop-at` 控制終止點:`transcribe`、`phase-a`、`phase-b`(預設)、`enhance`、`notes`(Step 1–4)。**Step 5 出版不是 session.py 的 stop-at**,而是獨立指令 `scripts/publish_goodedunote.sh`(見原則 7)
+3. 使用 `--stop-at` 控制終止點(9 個值,以 `scripts/session.py` 的 argparse `choices` 為準):
+   `transcribe`、`phase-a`、`phase-b`(預設)、`phase-c`、`phase-d`、`images`、`image-insert`、`enhance`、`notes`。
+   其中 `images`／`image-insert` 只在有帶 `--images <dir>` 時才有意義。**Step 5 出版不是 session.py 的 stop-at**,而是獨立指令 `scripts/publish_goodedunote.sh`(見原則 7)
 4. 使用者檢視 `cleaned.md`,若發現錯字,寫入 `corrections.json`(**不直接改 `dict/`**)
 5. 數個 session 累積同樣誤判後,人工審閱把 `corrections.json` 條目 merge 進 `dict/typo_dict.<domain>.json`
 6. Session 完成後不應修改 `transcript.srt`(原則 1);可重跑 `--structured` 產額外的 `transcript.cleaned.srt`
@@ -601,50 +576,11 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 
 ---
 
-## Common Gotchas(實戰踩過的坑)
-
-這幾個是本專案實際開發時踩過的坑,寫下來避免重蹈:
-
-1. **Groq Whisper prompt 有 896 字元上限**(characters,**不是 bytes**)
-   - 2026-05 實測 400 訊息:`prompt length must be 896 characters or fewer, but provided prompt contains 931 characters` → Groq 數的是**字元數**
-   - **歷史更正**:本條原寫「896 bytes / ≤290 中文字」,是 2026-04 第一次踩錯時的誤判。byte 上限只是字元上限的更嚴格子集 → 舊的 byte 裁切**不會 400**,但會把中文 context 砍到只剩 ~290 字,白白浪費 ⅔ 容量、減少送進 Whisper 的領域詞、降低辨識品質
-   - 解法:送 Groq 前確認整段 prompt(base + 內容包含 + context + 。)**≤ 896 字元**(中文用 `wc -m`,不是 `wc -c`)。CLI `groq_transcribe.py:truncate_prompt` 與 Web `studio.js:callGroqWhisper` 已統一按字元裁切
-
-2. **macOS APFS 是 case-insensitive filesystem**
-   - `Gemini.md` 與 `GEMINI.md` 視為同一 inode
-   - 要改檔名大小寫時:`mv Gemini.md _tmp.md && mv _tmp.md GEMINI.md` 兩步走,避免誤操作
-   - 2026-04-24 把 Gemini.md 重整為 GEMINI.md 時踩到
-
-3. **`dict-loader.js` 需要 HTTP 協議才能 fetch `/dict/*.json`**
-   - `file://` 下瀏覽器安全政策擋 fetch,會 fallback 到 studio.js 硬寫的 3 組通用字典
-   - 用 `cd web && python3 -m http.server 8080` 才能看到完整 22 組 parenting 詞典
-   - GitHub Pages 部署下路徑會是 `/GENAI/dict/`,`dict-loader.js` 用 `../dict/` 相對路徑正確解析
-
-4. **Gemini LLM 讀 SRT 會動時間軸** — 這是架構原則 2 的起源
-   - 產「保留時間軸的校稿 SRT」務必走 `--structured`:Python 拆結構、LLM 只看 text 陣列、Python 重組
-   - 不要讓 LLM 直接讀 SRT 產 SRT,必失敗
-
-5. **圖片進視覺 LLM 前,由送圖工具先做 EXIF 轉正**
-   - 視覺模型讀原始像素、不套 EXIF orientation;手機側拍照(常見 orientation=3/6)不轉正會導致 layout 描述鏡像錯誤
-   - 已內建:`describe_images.py` 以 `ImageOps.exif_transpose` 轉正至 `.img_norm/` 暫存(原檔不動);出版壓圖 `compress_images.py` 同樣轉正
-   - 手動轉正一律用 PIL `exif_transpose` + 存檔不寫 EXIF;`sips -r` 會留 orientation tag 造成下游二次旋轉
-
-6. **轉錄語言:預設自動偵測,翻譯是之後的獨立步驟** —— 不要在轉錄階段強制語言/順手翻
-   - **症狀**:對英文音檔強制 `language=zh` + 中文 prompt,Whisper 會逐段在「照實聽到的英文」與「被逼輸出中文」之間打架,產出**中英沙拉**:有時純中文(硬翻/誤譯,如紅綠燈 green→「藍色」)、有時純英文、有時**英文後面贈送一段中文自我翻譯**塞進同一個 cue。這是 Whisper 語言錯配下的 *translation/repeat hallucination*,**不是翻譯功能**(Whisper 的真翻譯任務只能翻成英文,翻不出中文)。
-   - **鐵律**:Step 1 轉錄**只忠實轉出原文**。預設 `language` 不指定 → Whisper 自動偵測;prompt 中性、不宣稱語言(宣稱會把偵測帶偏)。Web `studio.html` 有「音檔語言」下拉(自動/中文/English),CLI 中文走 `groq_transcribe.py`、英文走 `groq_transcribe_en.py`。
-   - **翻譯是另一道工**:EN→zh-TW 走結構保留流程 `scripts/lang/en/srt_zhtw.py`(原則 2),由 agent 親翻、1:1 對齊,**絕不**讓 Groq 在轉錄時順手翻(否則同時破壞「忠實原文/零省略」與「時間軸保護」)。
-   - **例外:Web Step 2 的 `cleaned.md` 可選「翻譯成繁體中文」**。因為 `cleaned.md` 本就**刻意丟棄時間軸**(Step 2 產物定位),翻譯合併進 Phase B(Gemini 一次「忠實翻譯+校稿」)**不違反原則 2**(沒有時間軸要保護);零省略改用 **1:1 段落對齊**驗證(E3),不用跨語言失效的字數比。**要保留時間軸的翻譯**仍須走 `srt_zhtw.py` 結構保留路徑,不可用此捷徑。
-   - **歷史假設更正**:本專案早期假設「音檔永遠是繁體中文」(`language` 寫死 zh),處理非中文音檔即壞。此假設已移除,改為自動偵測 + 可手動覆寫。
-   - **CLI 英文場閉環(2026-10-22 引入,human-out-of-loop)**:上一條的「已移除」當時只在 Web 生效,CLI 主線 `groq_transcribe.py` 仍寫死 `language=zh`(2026-10-22 一場英文 Teams 面試被逼成中英沙拉 + 「林鄭月娥/本集完」幻覺才發現)。現已修正並串成閉環,`session.py new <audio>` **不需任何參數**:
-     1. `groq_transcribe.py` 預設 `auto`:第 1 段以中性 prompt 偵測語言;偵測為中文才改用繁中 prompt + `language=zh` 重轉第 1 段(中文主線品質不退化)。`session.py --lang {auto,zh,en}` 可覆寫。
-     2. 英文 → Phase A 走 `scripts/lang/srt_clean_md.py --lang en` → `cleaned.raw.md`(原文、去時間軸)。
-     3. Phase B = `scripts/lang/en/agy_zhtw.py`:**agy headless(`agy -p`,OAuth 通道)+ `config/models.json` `agy.translate_en_zhtw`** 忠實翻譯 + 校稿成 zh-TW `cleaned.md`(即上一條「cleaned.md 翻譯例外」的 CLI 實作)。確定性外殼守門:`[Pnnn]` 區塊 1:1(E3)、每塊「CJK 字 / 英文詞 ≥ 0.9」防漏譯,不過即整批重譯(最多 3 次)後 exit 2;區塊內可依 § R2.1 再分段、段間可插 `##` 標題。失敗才寫 `.phase_b_pending.json` 交對話 agent。
-     4. 之後 Phase C/D 照常(原則 9)。
-
-7. **Windows:`python3` 是 WindowsApps 空殼(exit 9009)**
-   - `session.py` 以 `subprocess.run(["python3", …])` 呼叫子腳本,在 Windows 上會撞到 Microsoft Store 的 `python3.exe` 空殼 → exit 9009,轉錄第一步就掛。
-   - 解法:`session.py` 子程序一律用 `sys.executable`(常數 `PY`)。新增腳本呼叫子腳本時照此辦理,不要寫死 `"python3"`。
-   - 本機 Python:`D:\green-tools\python`(embed 版、**資料夾不帶版號**,升級直接覆蓋同路徑;`import site` 已開,套件裝在使用者層 `pip install --user`),放在**使用者層** PATH 最前面,並附 `python3.exe` 複本。
+> **Common Gotchas(實戰事故紀錄,append-only)** 已移出至 [`docs/gotchas.md`](./docs/gotchas.md)。
+> 內含:Groq 896 上限(UTF-8 bytes)、**帶 prompt 靜默漏句與覆蓋率閘門**、APFS 大小寫、dict-loader 需 HTTP、LLM 讀 SRT 會動時間軸、
+> EXIF 轉正、轉錄語言不要硬指定(含 **CLI 英文場閉環**:auto 偵測 → agy 翻 zh-TW)、**吵雜場地的 prompt-echo 幻覺與兩層偵測**、
+> **Windows `python3` 空殼(子程序一律 `sys.executable`)**。
+> 動手前若涉及上述任一主題,先讀該檔。
 
 ---
 
@@ -710,40 +646,35 @@ Web 使用者 git pull(或瀏覽器下次 reload)
 
 ## Key Files & Paths
 
+> **`scripts/` 工具已移出本表** → 唯一清單在 [`docs/tools.md`](./docs/tools.md)
+> (60 支,由 `scripts/tests/test_docs_sync.py` 機械守門)。本表只留**非工具**的關鍵路徑。
+
+
 | Purpose | Path |
 |---------|------|
 | Main website | `/web/index.html` |
 | 好學生筆記工作室 | `/web/studio.html` + `/web/studio.js` |
 | Web 字典載入器 | `/web/dict-loader.js` |
 | CLI Skill 定義 | `/.claude/skills/good-student-notes/SKILL.md` |
-| Groq 轉錄腳本 | `/.claude/skills/good-student-notes/scripts/groq_transcribe.py` |
-| Pipeline 統籌器 | `/scripts/session.py` |
-| Gemini Phase B | `/scripts/qaqc_phase_b.py` |
-| **模型配置 SSoT** | `/config/models.json` + `/scripts/model_registry.py`(lazy 讀取) |
-| 影片截圖插圖(時間對位) | `/scripts/extract_frames.py` → `/scripts/para_times.py` → `/scripts/anchors_by_time.py` → `insert_images.py --apply`(影片幀 dedupe 有 90 秒時間閘) |
-| 模型 eval | `/scripts/evals/model_eval.py` → 紀錄 `/docs/model_evals.md` |
+| 多語系腳本 | `/scripts/lang/` |
+| **模型配置 SSoT** | `/config/models.json`(讀取器 `scripts/model_registry.py`,lazy;見 § 模型配置與子代理) |
+| 模型 eval 紀錄 | `/docs/model_evals.md`(由 `scripts/evals/model_eval.py` 產) |
 | Claude Code 子代理 | `/.claude/agents/{marker-worker,publish-auditor,cross-reviewer}.md` |
 | Codex 專案設定 | `/.codex/config.toml`(入口 `AGENTS.md` → 本檔) |
-| 多語系腳本 | `/scripts/lang/` |
-| 英文轉錄(Groq, language=en) | `/scripts/lang/en/groq_transcribe_en.py` |
-| 結構保留型翻譯(EN→zh-TW;原則 2) | `/scripts/lang/en/srt_zhtw.py`(prep/assemble + 時間軸 byte 驗證) |
-| SRT → cleaned.md(翻譯版,讀 zh_parts) | `/scripts/lang/en/srt_to_md.py` |
-| SRT → cleaned.md(直接清理合併,zh/en) | `/scripts/lang/srt_clean_md.py` |
-| 英文 cleaned.raw.md → zh-TW cleaned.md(agy headless 翻譯;Gotcha #6) | `/scripts/lang/en/agy_zhtw.py`(`[Pnnn]` 1:1 + 漏譯比例守門 + 自動重試) |
-| **Step 5** md → HTML | `/scripts/lang/en/md_to_html.py`(三模式:`--single` 單篇連續〔單一講者一場,`##`→文章內 h2、無章節卡/無「下一個」、只產 index.html、保留率 <99.5% 中止〕、`--multipage` 每場一頁〔多講者〕、預設單頁 SPA;`--cover` 封面 hero + OG 預覽圖;`--base-url` 給 OG 絕對網址;圖片大圖/並排/佔位 alt 抑制;字數 QAQC)。拆分依講者數(見原則 8 / SSoT § S4.5.0)。**hash `#fragment` 無法做各章節各自社群預覽 → 多頁模式每場獨立網址 + 各自 `og:image`(該場第一張圖,無圖用封面)** |
-| **Step 5** 圖片壓縮 + EXIF 轉正 | `/scripts/compress_images.py`(出版前壓縮省流量、把手機側拍照轉正) |
-| **Step 5** 出版到 Firebase goodedunote | `/scripts/publish_goodedunote.sh`(多頁 HTML + 壓圖 + `deploy --only hosting`;自動帶 `--base-url`) |
 | **Step 5** goodedunote 部署根(累積所有筆記) | `/scripts/publish/goodedunote/`(每篇 `public/<slug>/`) |
+| **後台** 前端 | `/scripts/publish/goodedunote/public/admin/`(React UMD + Babel standalone,共用主站 `style.css` tokens) |
+| **後台** Firestore 規則 / 索引 | `/scripts/publish/goodedunote/firestore.rules`、`firestore.indexes.json` |
 | Standalone 轉錄 | `/SRT/transcribe.py` |
 | QA/QC 腳本 | `/SRT/qaqc_srt.py` |
 | Context 範例檔 | `/SRT/context.example.txt` |
 | 共用字典 | `/dict/typo_dict*.json`、`/dict/hallucination_prefixes.json`、`/dict/_manifest.json` |
 | 字典載入器 | `/dict/load.py`(Python)、`/web/dict-loader.js`(Web,cache busting 版) |
+| **工具清單(唯一家,有閘門)** | `/docs/tools.md`(60 支公開工具一行說明;由 `scripts/tests/test_docs_sync.py` 守門) |
+| **多模型角色分工 SSoT** | `/docs/model-routing.md`(哪個 model/CLI 負責哪一段、哪些 live 哪些仍是規劃) |
 | **SSoT 規則文件** | `/prompts/qaqc_core_rules.md`(Phase A/B、Step 3/4 的核心鐵律) |
-| **圖像視角筆記設計 SSoT**(P3) | `/prompts/image_notes_design.md`(Step 4 圖像版:兩階段生成、4 視角類比庫、prompt 模板、6 色系統) |
+| **出版 QAQC SSoT**(最大一份,781 行) | `/prompts/publish_qaqc.md`(Step 4.5 出版前 + Step 6 出版後;§ S4.5.x / § S6.x) |
+| **圖像視角筆記設計 SSoT** | `/prompts/image_notes_design.md`(Step 4 圖像版:兩階段生成、4 視角類比庫、prompt 模板、6 色系統) |
 | **連續圖說 skill 流程 SSoT** | `/prompts/image_notes_skill.md`(`/好學生筆記` 多頁連續圖說的 agent 流程:參考圖鎖風格、斷點續存、僅 Antigravity/Gemini CLI) |
-| 圖像版兩階段工具 | `/scripts/image_notes_session.py`(`note` 生底稿 / `notes` 生圖提示;無後端自動化) |
-| 圖像版:md → A4 白底底稿 | `/scripts/md_to_a4_png.py`(Playwright,確定性、原文保真) |
 | Antigravity 入口 | `/.agent/workflows/note.md`(/note 生底稿)、`/.agent/workflows/好學生筆記.md`(/好學生筆記 生圖) |
 | Gemini CLI 入口 | `/.gemini/commands/note.toml`、`/.gemini/commands/好學生筆記.toml`(後者生圖需 nanobanana extension) |
 | Session 容器 | `/sessions/<slug>/` |
@@ -762,7 +693,12 @@ Web 使用者 git pull(或瀏覽器下次 reload)
 - **Relative paths throughout**: All web assets use relative paths for flexibility
 - **No server required (mostly)**: Pure static site for web;但 `dict-loader.js` 需 HTTP 才能 fetch(file:// 下會 fallback 到硬寫字典)
 - **Single source of truth (規範)**: CLAUDE.md 是唯一規範。Agent.md、SRT_QA_QC_檢查清單.md 等為歷史參考
-- **文件同步守則**:`README.md` 是**非規範**的上手說明,**權威以 CLAUDE.md 為準**;規範不複製進 README,要寫就用指向(`見 CLAUDE.md § …` / `§ Rn`)。**凡變動 pipeline 階段、`--stop-at`、核心原則、或 `scripts/` 公開工具,同一次提交要一起同步 README**(stop-at 表、`/scripts` 清單、相關段落),避免再次漂移。其餘非規範文件(Agent.md、SRT_QA_QC_檢查清單.md 等)為歷史參考,允許過時、不在此同步義務內。
+- **文件同步守則(2026-10-12 改為閘門制)**:`README.md` 是**非規範**的上手說明,**權威以 CLAUDE.md 為準**;規範不複製進 README,要寫就用指向(`見 CLAUDE.md § …` / `§ Rn`)。
+  - **工具清單只有一個家:[`docs/tools.md`](./docs/tools.md)。** 新增/刪除 `scripts/` 公開工具時改那一處即可,不必同時維護 CLAUDE.md Key Files 與 README 的 `/scripts` 清單。
+  - **由 `scripts/tests/test_docs_sync.py` 機械守門**(呼應原則 6):T1 每支 `scripts/*.py|sh` 與 `scripts/lang/**/*.py` 都要在 `docs/tools.md`;T2 文件寫的 `--stop-at` 集合必須等於 `session.py` argparse 的 `choices`。**提交前跑一次,紅燈不得合併。**
+  - 變動 pipeline 階段、核心原則時,仍須同步 README 的相關段落(stop-at 表由 T2 守,其餘靠人)。
+  - **Why**:2026-10-12 盤點發現 23 支工具沒出現在任何文件清單裡(含 2026-09-05 才進 repo 的 `retire_list_label.py`),`--stop-at` 更在 CLAUDE.md 內部自相矛盾(:623 寫 5 個、:184 承認有 phase-c/d、程式實際 9 個)。一條已在 23 個檔案上靜默失效的榮譽制規則,應該換成閘門。
+  - 其餘非規範文件(Agent.md、SRT_QA_QC_檢查清單.md 等)為歷史參考,允許過時、不在此同步義務內。
 - **API keys via .env**: Never hardcode keys; `.env` is gitignored
 - **多語系擴展**:新增語言在 `scripts/lang/<ISO639-1>/`,不需改主線
 - **雙軌授權**:程式碼 MIT(`LICENSE`)+ 內容 CC BY 4.0(`LICENSE-CONTENT`)

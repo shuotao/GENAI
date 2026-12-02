@@ -23,6 +23,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from normalize_punctuation import count_residual  # noqa: E402
 
+# 2026-10-12:複核引擎白名單。原本三支工具各自硬寫 ("haiku-reviewed","human"),
+# 導致任何其他複核者產出的 anchor 被**靜默丟棄**(finalize_placement)或被當成
+# 未複核而擋下(prepublish_gate / publish_qaqc)。四角色鏈(§ S4.5.11)規劃讓 Codex
+# 找插入位、Opus 驗證,但那些標籤進不了白名單 —— 規劃與實作在此處對不上。
+# 現改為單一常數,新增複核者只動這一行。
+REVIEWED_ENGINES = ("haiku-reviewed", "human", "codex-reviewed", "opus-reviewed",
+                    "tri-view-reviewed")  # § S4.5.11 逐張三立場校位;與 publish_qaqc 對齊
+
 # 新名 + 舊名(相容):任一存在即視為該階段未完成
 PENDING_MARKERS = (".phase_c_pending.json", ".phase_d_pending.json",
                    ".step_2_2_pending.json", ".step_2_5_pending.json")
@@ -59,6 +67,48 @@ def main() -> int:
         fails.append(f"全形 lint:{md_path.name} 仍有 {residual} 處 CJK 語境半形標點未轉"
                      f"(跑 `python3 scripts/normalize_punctuation.py {md_path.name} --in-place`)")
 
+    # (3a) 連結語法(§ S6.14,2026-09-01 更新):`[文字](網址)` 自本日起由
+    # md_to_html.inline_md() 原生渲染成 <a>,不再是「會靜默壞掉」的語法 → 硬擋解除。
+    # (圖片的 `![](<檔名>)` 的 `<>` 包覆仍是硬錯,由 build_book_master self-assert 擋。)
+
+    # (3c) 跨行 **粗體**(2026-09-01 引入)。md_to_html 逐「行」套 inline_md,`**` 開在
+    # 一行、收在下一行時配不起來 → 星號原封上線(§ S6.6)。blockquote 內由 render_blocks
+    # 併行處理,已支援;**非 blockquote 的軟斷行段落**則不行 —— 本管線的段落模型是
+    # 「一段落 = 一行」(para_len_check / phase_d_check 都以此為準),軟斷行本來就該併掉。
+    odd_bold = [
+        (i, ln) for i, ln in enumerate(md_text_all.splitlines(), 1)
+        if ln.count("**") % 2 == 1 and not ln.lstrip().startswith(">")
+    ]
+    if odd_bold:
+        head = "; ".join(f"L{i}:{ln.strip()[:34]}" for i, ln in odd_bold[:3])
+        fails.append(f"跨行粗體(§ S6.6):{md_path.name} 有 {len(odd_bold)} 行 `**` 未在同一行收尾"
+                     f",會渲染成字面星號 → 把該段的軟斷行併成一行。{head}")
+
+    # (3d) 拆散的圖片語法(2026-09-01 引入)。手動搬動圖片時很容易把
+    # `![alt](file.png)` 拆成 `(file.png)` 與 `[alt]` 兩行(甚至前後對調),
+    # `!` 也掉了 —— 這樣**圖不會出現、也沒有任何檢核會抓到**:圖片行計數少一張、
+    # verify 只驗「md 內的引用」、S6.12 孤兒圖只看部署夾。實例:bim-mcp-8 場 01
+    # 的 page-35 因此靜默消失一輪。凡是「整行只有 (檔名.png)」即視為破掉的圖片語法。
+    orphan_img = [
+        (i, ln) for i, ln in enumerate(md_text_all.splitlines(), 1)
+        if re.fullmatch(r"\s*\(\s*[^)]+\.(?:png|jpe?g|webp|gif)\s*\)\s*", ln, re.I)
+    ]
+    if orphan_img:
+        head = "; ".join(f"L{i}:{ln.strip()[:34]}" for i, ln in orphan_img[:3])
+        fails.append(f"拆散的圖片語法:{md_path.name} 有 {len(orphan_img)} 行是裸的 "
+                     f"`(檔名)` —— `![alt](檔名)` 被拆成兩行,圖不會出現。{head}")
+
+    # (3e) 校閱螢光標記殘留(2026-10-12 引入)。待辨識的 ASR 疑問會以
+    # `==字=={n}` 標進 cleaned.md 給人工辨識。那是**校閱用標記,不是內容** ——
+    # md_to_html 不認得 `==`,會原封上線變成字面等號。零省略規則也會把它算進字數。
+    # 人工改完必須把標記清掉,所以這裡硬擋,不靠記性。
+    marks = re.findall(r"==[^=\n]{1,40}=={\d+}", md_text_all)
+    if marks:
+        head = "、".join(m[:18] for m in marks[:4])
+        fails.append(f"校閱螢光標記未清除:{md_path.name} 仍有 {len(marks)} 處 "
+                     f"`==…=={{n}}`({head}…)。這是待辨識標記,不是內容 —— "
+                     f"確認用字後清掉再出版(對照 review_notes.md)。")
+
     # (3b) 分佈塌陷 — 無條件驗(不依賴 session;master-centric/legacy 裸 md 也擋)。
     # 這是「連續投影片倒同一段」的硬門,與 § S6.11.b 事後 audit 同口徑。
     from placement_check import overstacked, order_inversions  # noqa: E402
@@ -92,7 +142,18 @@ def main() -> int:
             print(msg + " — --require-session 視為失敗", file=sys.stderr)
             fails.append("找不到 session metadata.json")
         else:
-            print(msg + " — legacy 裸 md 出版,跳過戳記檢查,只做全形 lint。")
+            # 2026-10-12:這條路徑是「失敗看起來像成功」的典型 —— 原本只印一行
+            # warning,結尾照樣印「✓ Phase C/D 通過,放行出版」,而實際上 Phase C/D
+            # 戳記、marker 殘留、整組圖片檢查**全部沒跑**。改成明確的多行警示,
+            # 並把降級事實帶到結尾那行(見 `where`/`degraded`)。
+            print("[gate] " + "="*58, file=sys.stderr)
+            print(msg, file=sys.stderr)
+            print("[gate] ⚠️ 降級為 legacy 模式:**未**檢查 Phase C/D 戳記、"
+                  "**未**檢查殘留 marker、**未**檢查圖片流程與圖文相關性。",
+                  file=sys.stderr)
+            print("[gate] ⚠️ 只做了全形標點 lint。要完整把關,請把 md 放在 session "
+                  "目錄下出版,或加 --require-session 強制失敗。", file=sys.stderr)
+            print("[gate] " + "="*58, file=sys.stderr)
     else:
         leftover = [m for m in PENDING_MARKERS if (root / m).exists()]
         if leftover:
@@ -114,7 +175,15 @@ def main() -> int:
             import re as _re
             notes_p = root / "image_notes.json"
             notes = json.loads(notes_p.read_text(encoding="utf-8")) if notes_p.exists() else []
-            by_file = {n["file"]: n for n in notes}
+            # 2026-10-12:索引「完整路徑」與「basename」兩種鍵。原本只索引 n["file"],
+            # 查詢端卻已經有 `by_file.get(ref) or by_file.get(Path(ref).name)` 的退路 ——
+            # 那條退路只救得了「md 寫完整路徑、notes 存 basename」,反方向(md 寫 basename、
+            # notes 存 images/xxx.jpg)照樣查不到,會誤報「image_notes.json 無條目」。
+            # 出版稿把圖攤平成 basename(部署夾不保留子目錄)時就會踩到。索引兩種鍵即對稱。
+            by_file = {}
+            for n in notes:
+                by_file[n["file"]] = n
+                by_file.setdefault(Path(n["file"]).name, n)
             md_text = md_path.read_text(encoding="utf-8")
             refs = [m for m in _re.findall(r"!\[[^\]]*\]\(([^)]+)\)", md_text)
                     if not m.startswith("http") and m != "cover.jpg"]
@@ -146,9 +215,96 @@ def main() -> int:
                         ctx.append(lines[j])
                 s = score(n, ctx)
                 if verdict(s) == "fail":
-                    fails.append(f"圖文相關性:{m.group(1)} score={s:.3f} < {THRESHOLD_FAIL}"
-                                 f"(描述與上下文不相關,複核 anchor;§ S4.5.11)")
+                    # 與 § S6.11 事後 audit 同一把尺(2026-09-01 對齊):執行者已複核的
+                    # 放置(anchor.engine = human / haiku-reviewed / deck-flow,或整組
+                    # human_grouped)→ **降警告不擋**。離題番外圖(產品官網、demo 截圖、
+                    # 終端機畫面)與逐字稿天生零詞彙重疊,放置正確但分數必然低;
+                    # 出版前閘門先前比 SSoT 嚴,會把手排結果整批擋掉。
+                    eng = (n.get("anchor") or {}).get("engine", "")
+                    if eng in REVIEWED_ENGINES + ("deck-flow",) or n.get("human_grouped"):
+                        print(f"[gate] ⚠️ 圖文相關性低但執行者已複核,不擋:{m.group(1)}"
+                              f"(score={s:.3f}, engine={eng or 'human_grouped'})")
+                    else:
+                        fails.append(f"圖文相關性:{m.group(1)} score={s:.3f} < {THRESHOLD_FAIL}"
+                                     f"(描述與上下文不相關,複核 anchor;§ S4.5.11)")
             # (分佈塌陷已由上方 (3b) 無條件檢核涵蓋,此處不重複)
+
+    # (3c) 座談對談歸屬與順序(§ S4.5.14)— 只在找得到 reference_notes.md 的
+    # panel session 時檢查(單一講者/舊書零影響)。
+    panel_sessions: list[Path] = []
+    sessions_root = Path(__file__).resolve().parent.parent / "sessions"
+    book_data: dict | None = None
+    if root is not None and (root / "reference_notes.md").is_file():
+        panel_sessions = [root]
+    elif root is None:
+        book_json = md_path.parent / "book.json"
+        if book_json.is_file():
+            try:
+                book_data = json.loads(book_json.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                book_data = None
+            if book_data:
+                for src_slug in book_data.get("sources", []):
+                    s_dir = sessions_root / src_slug
+                    if (s_dir / "reference_notes.md").is_file():
+                        panel_sessions.append(s_dir)
+
+    for s in panel_sessions:
+        r = s / "dialogue_report.json"
+        if not r.exists():
+            fails.append(f"座談檢核:{s.name} 缺 dialogue_report.json"
+                         f"(先跑 dialogue_check;§ S4.5.14)")
+            continue
+        cmd_md = s / "cleaned.md"
+        if cmd_md.exists() and r.stat().st_mtime < cmd_md.stat().st_mtime:
+            fails.append(f"座談檢核:{s.name} dialogue_report 過期(重跑;§ S4.5.14)")
+            continue
+        try:
+            rep = json.loads(r.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            fails.append(f"座談檢核:{s.name} dialogue_report.json 格式錯誤(§ S4.5.14)")
+            continue
+        if rep.get("applicable") and not rep.get("converged"):
+            d1_ok = rep.get("checks", {}).get("D1", {}).get("ok")
+            d2_ok = rep.get("checks", {}).get("D2", {}).get("ok")
+            fails.append(f"座談檢核:{s.name} 未收斂(D1={d1_ok}/D2={d2_ok};§ S4.5.14)")
+
+    # master-centric(root is None,md 在 build/<slug>/):額外驗 publish.md 各 panel
+    # 章節的講者標籤覆蓋(章↔source 依 book.json.sources 序 == toc 序)。
+    if root is None and panel_sessions and book_data is not None:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from dialogue_check import check_labels  # noqa: E402
+            sources = book_data.get("sources", [])
+            speakers = book_data.get("speakers", [])
+            chapters = re.split(r"(?m)^(?=## )", md_text_all)
+            # 章節與 sources 依序對齊(第 0 章可能是全書前言/開場,略過對不上的)
+            offset = max(0, len(chapters) - len(sources))
+            for i, src_slug in enumerate(sources):
+                s_dir = sessions_root / src_slug
+                if not (s_dir / "reference_notes.md").is_file():
+                    continue
+                ci = i + offset
+                if ci >= len(chapters):
+                    continue
+                full = (speakers[i] or {}).get("full", "") if i < len(speakers) else ""
+                items = [p.strip() for p in full.split("×") if p.strip()]
+                roster = set()
+                host = None
+                for it in items:
+                    if it.endswith("（主持）"):
+                        name = it[: -len("（主持）")].strip()
+                        host = name
+                        roster.add(name)
+                    else:
+                        roster.add(it)
+                if not roster:
+                    continue
+                ok, detail = check_labels(chapters[ci], roster, host)
+                if not ok:
+                    fails.append(f"座談檢核:publish.md 第 {i} 章標籤覆蓋 {detail}(§ S4.5.14)")
+        except Exception:  # noqa: BLE001 — 章節比對失敗不該讓既有 gate 邏輯掛掉
+            pass
 
     session_id = root.name if root else md_path.stem
 
@@ -168,7 +324,11 @@ def main() -> int:
         return 1
 
     where = root.name if root else "(legacy 無 session)"
-    print(f"[gate] ✓ Phase C/D 通過,放行出版({where},全形殘留=0)。")
+    if root is None:
+        print(f"[gate] ⚠️ 僅全形 lint 通過,放行出版({where},全形殘留=0)。"
+              f"**Phase C/D 與圖片檢查未執行** —— 這不是完整把關。")
+    else:
+        print(f"[gate] ✓ Phase C/D 通過,放行出版({where},全形殘留=0)。")
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from pipeline_logger import log_stage  # noqa: E402

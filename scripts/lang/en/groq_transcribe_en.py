@@ -11,6 +11,7 @@ Usage:
     python3 groq_transcribe_en.py <media_file> [output_dir] [context_file]
 """
 
+import json
 import os
 import sys
 import subprocess
@@ -20,7 +21,10 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-CHUNK_DURATION = 600  # 10 minutes per chunk
+CHUNK_DURATION = int(os.environ.get("GROQ_CHUNK_SECONDS") or 600)  # seconds per chunk
+# GROQ_NO_PROMPT=1:完全不送 prompt(連 base 句也不送)。吵雜場地 Whisper 會把
+# prompt 吐回成幻覺 cue(英文版樣態:"Key terms …"),見 memory feedback_groq_prompt_echo。
+NO_PROMPT = os.environ.get("GROQ_NO_PROMPT", "") not in ("", "0", "false", "False")
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 
 
@@ -64,12 +68,13 @@ def load_api_keys(start_dir):
     return unique
 
 
-def truncate_prompt(prompt: str, max_chars: int = 896) -> str:
-    """Groq Whisper prompt 上限為 896 字元(characters,非 bytes)。
-    與中文版 groq_transcribe.py:truncate_prompt 及 web/studio.js 同口徑。"""
-    if len(prompt) <= max_chars:
+def truncate_prompt(prompt: str, max_bytes: int = 896) -> str:
+    """Groq Whisper prompt 上限 896,以 UTF-8 bytes 計(2026-11-08 實測,見 docs/gotchas.md #1)。
+    與中文版 groq_transcribe.py:truncate_prompt 及 web/studio.js 同口徑;在字元邊界截斷。"""
+    data = prompt.encode("utf-8")
+    if len(data) <= max_bytes:
         return prompt
-    return prompt[:max_chars]
+    return data[:max_bytes].decode("utf-8", errors="ignore")
 
 
 def format_srt_time(seconds):
@@ -79,6 +84,15 @@ def format_srt_time(seconds):
     s = total_seconds % 60
     ms = int((seconds - total_seconds) * 1000)
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+def _has_audio(path):
+    """True when ffprobe reports a duration of at least 0.05 s (empty tail segments report none)."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                       capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip()) >= 0.05
+    except ValueError:
+        return False
 
 
 def extract_and_split_audio(input_file, temp_dir):
@@ -94,23 +108,26 @@ def extract_and_split_audio(input_file, temp_dir):
     chunks = sorted([
         os.path.join(temp_dir, f)
         for f in os.listdir(temp_dir)
-        if f.startswith(f"{base_name}_chunk_")
+        if f.startswith(f"{base_name}_chunk_") and f.endswith(".mp3")   # .json = cached results (resume)
+        # A recording whose length is ~ a multiple of CHUNK_DURATION leaves an empty last segment (header only);
+        # Groq rejects it (400 audio_too_short) and the whole run used to fail. Skip segments with no audio.
+        and _has_audio(os.path.join(temp_dir, f))
     ])
     return chunks
 
 
 def transcribe_chunk(chunk_path, api_keys, key_index, context_prompt):
-    base_prompt = "This is an English-language recording of a technical talk or meeting."
-    raw_prompt = f"{base_prompt} Key terms: {context_prompt}." if context_prompt else base_prompt
-    final_prompt = truncate_prompt(raw_prompt, max_chars=896)
-
     data = {
         "model": "whisper-large-v3",
-        "prompt": final_prompt,
         "response_format": "verbose_json",
         "language": "en",
         "temperature": "0.0"
     }
+    if not NO_PROMPT:
+        base_prompt = "This is an English-language recording of a technical talk or meeting."
+        raw_prompt = (f"{base_prompt} Key terms: {context_prompt}."
+                      if context_prompt else base_prompt)
+        data["prompt"] = truncate_prompt(raw_prompt, max_bytes=896)
 
     rate_limit_attempts = 0
     server_error_attempts_on_current_key = 0
@@ -240,7 +257,18 @@ def main():
             print(f"[groq-en] Transcribing chunk {i+1}/{len(chunks)} "
                   f"(using key #{key_index % len(api_keys) + 1}/{len(api_keys)})...")
             time_offset = i * CHUNK_DURATION
-            result, key_index = transcribe_chunk(chunk_path, api_keys, key_index, context_prompt)
+            # Resume (2026-10-22): a finished chunk's Groq result is cached next to it; a re-run after a
+            # failure reuses it instead of spending quota again. Re-splitting gives the same chunk names.
+            cache_path = os.path.splitext(chunk_path)[0] + ".json"
+            if os.path.exists(cache_path):
+                with open(cache_path, encoding="utf-8") as cf:
+                    result = json.load(cf)
+                print(f"  [resume] chunk {i+1} reused from cache")
+            else:
+                result, key_index = transcribe_chunk(chunk_path, api_keys, key_index, context_prompt)
+                if result:
+                    with open(cache_path, "w", encoding="utf-8") as cf:
+                        json.dump(result, cf, ensure_ascii=False)
             if result:
                 segments = result.get("segments", [])
                 for seg in segments:
@@ -258,6 +286,14 @@ def main():
                 print(f"  [FAILED] chunk {i+1}", file=sys.stderr)
             os.remove(chunk_path)
 
+    if failed_chunks:
+        # Same rule as the Chinese transcriber: never hand over an SRT with silent holes. Finished chunks stay
+        # cached in temp_dir, so re-running the same command resumes instead of starting over.
+        print(f"[groq-en] FATAL: {len(failed_chunks)} chunk(s) failed: {failed_chunks}; partial SRT has gaps.",
+              file=sys.stderr)
+        print(f"[groq-en] Finished chunks cached in {temp_dir} — re-run the same command to resume.",
+              file=sys.stderr)
+        sys.exit(2)
     shutil.rmtree(temp_dir, ignore_errors=True)
     elapsed = time.time() - start_time
     print(f"[groq-en] SRT saved: {srt_output}")

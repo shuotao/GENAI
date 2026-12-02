@@ -56,10 +56,12 @@ def load_api_keys(start_dir):
             unique.append(k)
     return unique
 
-def truncate_prompt(prompt: str, max_chars: int = 896) -> str:
-    if len(prompt) <= max_chars:
+def truncate_prompt(prompt: str, max_bytes: int = 896) -> str:
+    """Groq prompt 上限 896 以 UTF-8 bytes 計(docs/gotchas.md #1);在字元邊界截斷。"""
+    data = prompt.encode("utf-8")
+    if len(data) <= max_bytes:
         return prompt
-    return prompt[:max_chars]
+    return data[:max_bytes].decode("utf-8", errors="ignore")
 
 def format_srt_time(seconds):
     td = timedelta(seconds=seconds)
@@ -90,7 +92,7 @@ def extract_and_split_audio(input_file, temp_dir):
 def transcribe_chunk(chunk_path, api_keys, key_index, context_prompt):
     base_prompt = "これは技術開発、AI、クラウドコンピューティングに関する会議の日本語録音です。"
     raw_prompt = f"{base_prompt} 内容包含：{context_prompt}。" if context_prompt else base_prompt
-    final_prompt = truncate_prompt(raw_prompt, max_chars=896)
+    final_prompt = truncate_prompt(raw_prompt, max_bytes=896)
 
     data = {
         "model": "whisper-large-v3",

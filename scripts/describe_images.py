@@ -17,26 +17,88 @@ SSoT: prompts/publish_qaqc.md § S4.5.11。CLAUDE.md 原則 5/6/9 對齊:
 from __future__ import annotations
 import argparse
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from model_registry import model as _model  # noqa: E402
 
+# 2026-09-01:Antigravity 會**下架舊 model**(「Gemini 3.5 Flash (Medium)」當天整批失效,
+# 錯誤是 `invalid model selection`,批次直接被熔斷)。改為:預設用 slug 形式的 model id,
+# 且啟動時對 `agy models` 做一次解析 —— 指定的 model 不在清單就依偏好序自動退而求其次,
+# 不讓一次改名擋掉整批描述。
+# 2026-11-22:Gemini 4 Hydrogen 上線,圖片 stage 全面改用 hydrogen(單引擎產完整三立場)。
+# 2026-12-02(merge):預設 model 與退而求其次的偏好序都改由 config/models.json
+# (agy.vision_describe / agy.vision_describe_fallback)決定,本檔不再寫死 model id。
+
+
+def agy_bin() -> str:
+    """agy / antigravity 二進位(Windows 上兩個名字都可能只有其一在 PATH)。"""
+    return shutil.which("agy") or shutil.which("antigravity") or "agy"
+
+
+def resolve_model(want: str) -> str:
+    """回傳一個 antigravity 現在真的認得的 model id。清單抓不到就原樣放行(不擋)。
+
+    2026-10-12:列不出清單時原本「靜默」原樣返回 —— 低階模型驅動時看不出自己其實
+    跑在未驗證的 model id 上,失敗要到第一張圖才爆。改成仍不擋路,但**出聲**。
+    """
+    try:
+        out = subprocess.run([agy_bin(), "models"], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace",
+                             timeout=60).stdout
+    except Exception as e:  # noqa: BLE001 — 列不出清單就別擋路,讓後續錯誤自然浮出
+        print(f"[images] ⚠️ 無法列出 antigravity models({e.__class__.__name__}: {e})"
+              f" → 直接沿用「{want}」,未經驗證", file=sys.stderr)
+        return want
+    ids = {ln.split("	")[0].strip() for ln in out.splitlines() if ln.strip()}
+    names = {ln.split("	")[-1].strip() for ln in out.splitlines() if ln.strip()}
+    if want in ids or want in names:
+        return want
+    for cand in _model("agy.vision_describe_fallback"):
+        if cand in ids:
+            print(f"[images] ⚠️ model「{want}」已不在 antigravity 清單 → 改用 {cand}",
+                  file=sys.stderr)
+            return cand
+    flash = sorted(i for i in ids if "hydrogen" in i) or sorted(i for i in ids if "flash" in i)
+    if flash:
+        print(f"[images] ⚠️ model「{want}」不存在 → 退用 {flash[0]}", file=sys.stderr)
+        return flash[0]
+    return want
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG")
 CALL_TIMEOUT_S = 480  # 照片型(非投影片)+ 完整 schema prompt 實測需 >240s 餘裕
 
+# 2026-10-15:三個核心欄位(OCR / 講者立場 / 聽眾立場)的規則補強 —— SSoT § S4.5.11
+# 「描述三立場規則」。原版各只要 1-2 句、未指定語言:英文 deck 會被寫成英文視角句,
+# 與中文逐字稿的 CJK bigram 比對幾乎無交集,插圖錨點只能靠少數專名撐。
 PROMPT_TEMPLATE = """讀取圖片檔 {img_path},然後只輸出一個 JSON 物件(前後不得有任何其他文字、不得用 markdown code fence),欄位:
-{{"text_in_image": "圖中所有文字逐字保留原語言(英文/中文/日文原樣抄錄,不翻譯、不省略;含頁碼)",
+{{"text_in_image": "【OCR】當頁全部文字的逐字轉錄(規則見下 1)",
   "layout": [{{"region": "區塊位置(如:標題/左欄/右下角)", "content": "該區塊的內容與構圖描述"}}],
-  "speaker_view": "以講者(演講者)角度 1-2 句話介紹這張圖在講什麼",
-  "audience_view": "以聽眾角度 1-2 句話描述看到什麼、注意力落在哪",
+  "speaker_view": "【講者立場】(規則見下 2)",
+  "audience_view": "【聽眾立場】(規則見下 3)",
   "content_signal": ["3-5 個可在逐字稿中檢索到的錨點詞(專名/產品名/地名/數字),不要通用詞"],
   "caption": "12-20 字的圖片摘要,必須含可定位的具體實體(哪個地點/產品/主題),不要寫『介紹會場環境』這種通用句"}}
+
+1.【OCR 當頁文字】text_in_image 是 OCR,不是摘要:
+   - 抄錄當頁「所有」可見文字:標題、內文、項目符號、圖表標籤與數值、程式碼、UI 截圖上的按鈕/欄位/選單、頁尾與頁碼。
+   - 原語言原樣(英文就英文、中文就中文),不翻譯、不改寫、不濃縮、不補字;大小寫、數字、符號照抄。
+   - 依閱讀順序:由上而下、由左而右;每個文字區塊之間用「 | 」分隔,保留項目符號的層次。
+   - 看不清的字寫 [不可辨識],不要猜;當頁沒有任何文字就寫「(無文字)」,不要留空字串。
+2.【講者立場】speaker_view 用繁體中文、以講者第一人稱(「我」)寫 2-3 句:
+   - 我放這頁要證明/說明的論點是什麼(不是複述頁面文字);
+   - 這頁在整場演講裡扮演什麼角色(開場、章節頁、架構圖、示範畫面、案例、總結、資源連結);
+   - 我希望聽眾帶走的一個重點,須點名頁面上的具體實體(產品、規範、數字、檔名)。
+3.【聽眾立場】audience_view 用繁體中文、以第一次看到這頁的台下聽眾角度寫 2-3 句:
+   - 視線第一眼落在哪個區塊、看到什麼;
+   - 要看懂這頁需要注意的細節(圖例、箭頭流向、數字、截圖中的關鍵欄位);
+   - 可能產生的疑問,或值得記下來的一點。
 禁令:不要描述照片的拍攝狀態(上下顛倒、側轉、反光、拍攝角度)——那是拍攝 meta,與內容無關;把預算花在可定位的實體詞上。"""
 
 
@@ -137,15 +199,49 @@ def normalized_copy(img_path: Path, session_dir: Path) -> Path:
 
 # ── LLM 呼叫(單一引擎 Antigravity;無 fallback,見上方 docstring)──
 def call_antigravity(img_path: Path, session_dir: Path, model: str) -> str:
-    prompt = PROMPT_TEMPLATE.format(img_path=img_path)
-    r = subprocess.run(
-        [shutil.which("agy") or shutil.which("antigravity") or "agy", "-p", prompt, "--add-dir", str(session_dir),
-         "--model", model, "--dangerously-skip-permissions"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=CALL_TIMEOUT_S)
-    if r.returncode != 0:
-        raise RuntimeError(f"antigravity rc={r.returncode}: {r.stderr[:200]}")
-    return r.stdout
+    """呼叫 antigravity,輸出走「檔案」而非 pipe,並在自己的 process group 裡跑。
+
+    2026-10-12:本函式原本用 subprocess.run(capture_output=True, timeout=…)。
+    那個寫法在本 repo 已有實測事故紀錄(見 scripts/lang/en/srt_translate_zhtw.py):
+    逾時後 Python 殺掉 antigravity 本身,然後**不帶 timeout 再讀一次 pipe** 收尾 ——
+    antigravity 留下持有 stdout 的孫程序時,那一讀永遠回不來,timeout 形同虛設
+    (實測單批卡 3,891 秒)。對 12 張一批的圖片理解尤其致命:熔斷器永遠不會觸發,
+    因為它要等例外,而程序卡在 read() 上。
+    正解與 srt_translate_zhtw.py 一致:檔案重導(pipe 不會滿、不被孫程序卡住)
+    + stdin=DEVNULL + start_new_session,逾時殺整個 process group。
+    """
+    return run_agy(PROMPT_TEMPLATE.format(img_path=img_path), session_dir, model)
+
+
+def run_agy(prompt: str, session_dir: Path, model: str,
+            timeout_s: int = CALL_TIMEOUT_S) -> str:
+    """通用 agy headless 呼叫(檔案重導 + process group;見 call_antigravity docstring)。
+    anchor_review.py review 也走這支,不另寫一份。"""
+    cmd = [agy_bin(), "--model", model, "--add-dir", str(session_dir),
+           "--dangerously-skip-permissions", "-p", prompt]
+    with tempfile.TemporaryDirectory(prefix="agy_img_") as td:
+        o, e = Path(td) / "out.txt", Path(td) / "err.txt"
+        with open(o, "wb") as fo, open(e, "wb") as fe:
+            proc = subprocess.Popen(cmd, stdout=fo, stderr=fe,
+                                    stdin=subprocess.DEVNULL,
+                                    start_new_session=True)
+            try:
+                rc = proc.wait(timeout=timeout_s)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, AttributeError):
+                    proc.kill()  # Windows 無 killpg/SIGKILL → 退回殺單一程序
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                raise RuntimeError(f"antigravity timeout >{timeout_s}s "
+                                   f"(已殺整個 process group)")
+        err = e.read_text(encoding="utf-8", errors="replace")
+        if rc != 0:
+            raise RuntimeError(f"antigravity rc={rc}: {err[:300]}")
+        return o.read_text(encoding="utf-8", errors="replace")
 
 
 def describe_one(img_path: Path, session_dir: Path, model: str) -> tuple[dict, str]:
@@ -230,6 +326,18 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0, help="只處理前 N 張(smoke/測試用)")
     ap.add_argument("--max-consecutive-fails", type=int, default=3,
                     help="連續失敗達此數即中止整批(原則 9,別在死路裡空轉;預設 3)")
+    ap.add_argument("--shard", default=None, metavar="K/N",
+                    help="平行工人:只處理第 K 份(0-based,依序號 idx %% N == K),寫 image_notes.shardKofN.json,"
+                         "不收尾;全部工人跑完後用 --merge-shards 合併(2026-11-22,Hydrogen 多工人)")
+    ap.add_argument("--merge-shards", action="store_true",
+                    help="把 image_notes.shard*.json 併回 image_notes.json 並做完成收尾")
+    ap.add_argument("--list-pending", action="store_true",
+                    help="列出尚未 described 的圖(後備方案:交給 Claude subagent 描述用),不打任何引擎")
+    ap.add_argument("--import-dir", default=None,
+                    help="後備方案:匯入 <dir>/<圖檔 stem>.json(同 PROMPT_TEMPLATE schema,由 Claude subagent "
+                         "直接 Read 圖產出);逐張驗必填欄位,palette/deck_page 仍由本工具確定性計算")
+    ap.add_argument("--engine-tag", default="claude-fallback",
+                    help="--import-dir 匯入條目的 engine 標籤(例:claude-fallback/haiku)")
     ap.add_argument("--readme-only", action="store_true",
                     help="不打 antigravity,只從既有 image_notes.json 重產 images_readme.md")
     a = ap.parse_args()
@@ -246,9 +354,21 @@ def main() -> int:
         print(f"[images] 描述伴讀已重產 → {out}({len(notes)} 節)")
         return 0
 
-    a.model = a.model or _model("agy.vision_describe")  # lazy:--readme-only 不需 config
-    img_dir = sdir / "images"
-    scan_dir = img_dir if img_dir.is_dir() else sdir
+    if not (a.list_pending or a.import_dir):
+        # lazy:--readme-only / 後備匯入不需 config 與 agy
+        a.model = resolve_model(a.model or _model("agy.vision_describe"))
+
+    # Session convention: ordinary photos live in images/, while slide decks
+    # rendered for cleaned.md live in slides/. Keep the explicit subdirectory
+    # in JSON/Markdown refs so callers can distinguish the two sources.
+    images_dir = sdir / "images"
+    slides_dir = sdir / "slides"
+    if images_dir.is_dir():
+        scan_dir, rel_prefix = images_dir, "images"
+    elif slides_dir.is_dir():
+        scan_dir, rel_prefix = slides_dir, "slides"
+    else:
+        scan_dir, rel_prefix = sdir, ""
     images = sorted(p for p in scan_dir.iterdir()
                     if p.is_file() and p.suffix in IMG_EXTS and p.name != "cover.jpg")
     if not images:
@@ -260,11 +380,75 @@ def main() -> int:
     notes_path = sdir / "image_notes.json"
     notes: list[dict] = json.loads(notes_path.read_text(encoding="utf-8")) if notes_path.exists() else []
     by_file = {n["file"]: n for n in notes}
+    shard_files = sorted(sdir.glob("image_notes.shard*.json"))
+    if a.merge_shards:
+        for sf in shard_files:
+            for n in json.loads(sf.read_text(encoding="utf-8")):
+                if n.get("status") == "described" or n["file"] not in by_file:
+                    by_file[n["file"]] = n
+        notes = [by_file[k] for k in sorted(by_file)]
+        notes_path.write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
+        for sf in shard_files:
+            sf.unlink()
+        print(f"[images] 合併 {len(shard_files)} 份 shard → {notes_path}")
+    if a.shard:
+        k, n_sh = (int(x) for x in a.shard.split("/"))
+        images = [im for i, im in enumerate(images) if i % n_sh == k]
+        notes_path = sdir / f"image_notes.shard{k}of{n_sh}.json"
+        if notes_path.exists():  # 本 shard 之前的進度(續跑)
+            for n in json.loads(notes_path.read_text(encoding="utf-8")):
+                by_file[n["file"]] = n
+        by_file = {f: n for f, n in by_file.items()
+                   if any(f.endswith("/" + im.name) or f == im.name for im in images)}
+
+    if a.list_pending or a.import_dir:
+        # ── 後備方案(2026-11-22,§ S4.5.11「配額用盡後備」)──
+        # Antigravity 帳號配額(429 Individual quota)用盡時,不改預設引擎;改由 Claude subagent
+        # 直接 Read 圖、照 PROMPT_TEMPLATE 寫 <stem>.json,再由這裡確定性驗收匯入。
+        pending = [im for im in images
+                   if (by_file.get(f"{rel_prefix}/{im.name}" if rel_prefix else im.name) or {}).get("status")
+                   not in ("described", "anchored", "inserted", "duplicate")]
+        if a.list_pending:
+            for im in pending:
+                print(im)
+            print(f"[images] 待描述 {len(pending)} 張", file=sys.stderr)
+            return 0
+        src = Path(a.import_dir)
+        ok = bad = 0
+        for im in pending:
+            rel = f"{rel_prefix}/{im.name}" if rel_prefix else im.name
+            jf = src / f"{im.stem}.json"
+            if not jf.exists():
+                continue
+            d = extract_json(jf.read_text(encoding="utf-8"))
+            missing = validate(d) if d else ["(非 JSON)"]
+            if missing:
+                print(f"  ✗ {rel} 缺欄位 {missing}", file=sys.stderr); bad += 1
+                continue
+            deck_page = extract_deck_page(d["text_in_image"], rel)
+            by_file[rel] = {"file": rel, "palette_hex": extract_palette(im),
+                            "text_in_image": d["text_in_image"], "layout": d["layout"],
+                            "speaker_view": d["speaker_view"], "audience_view": d["audience_view"],
+                            "content_signal": d.get("content_signal") or [], "caption": d["caption"],
+                            "deck_page": deck_page, "needs_review": deck_page is None,
+                            "anchor": (by_file.get(rel) or {}).get("anchor"),
+                            "engine": a.engine_tag, "status": "described"}
+            ok += 1
+        notes = [by_file[k] for k in sorted(by_file)]
+        notes_path.write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
+        left = len(pending) - ok
+        print(f"[images] 後備匯入 {ok} 張(驗收失敗 {bad})| 仍待描述 {left} 張")
+        if left == 0:
+            print(f"[images] 描述伴讀 → {write_images_readme(sdir, notes)}")
+            marker = sdir / ".images_pending.json"
+            if marker.exists():
+                marker.unlink()
+        return 1 if bad else 0
 
     done = errs = 0
     consecutive_fails = 0
-    for i, img in enumerate(images, 1):
-        rel = img.name if scan_dir == sdir else f"images/{img.name}"
+    for i, img in enumerate([] if a.merge_shards else images, 1):
+        rel = f"{rel_prefix}/{img.name}" if rel_prefix else img.name
         existing = by_file.get(rel)
         if existing and existing.get("status") in ("described", "anchored", "inserted"):
             print(f"[{i}/{len(images)}] {rel} 已 described,跳過")
@@ -315,7 +499,7 @@ def main() -> int:
     total_described = sum(1 for n in by_file.values() if n.get("status") in ("described", "anchored", "inserted"))
     print(f"[images] 本輪 {done} 張完成 / {errs} 張失敗 | 累計 described {total_described}/{len(images)}")
 
-    if total_described == len(images) and not a.limit:
+    if total_described == len(images) and not a.limit and not a.shard:
         readme = write_images_readme(sdir, notes)  # 描述伴讀(§ S4.5.11)
         print(f"[images] 描述伴讀 → {readme}")
         marker = sdir / ".images_pending.json"

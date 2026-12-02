@@ -20,6 +20,39 @@ from pathlib import Path
 
 IMG_INLINE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 _PLACEHOLDER_ALT = ("", "alt text", "alt", "image", "photo", "圖", "圖片")
+_VIDEO_EXTS = (".mp4", ".mov")
+
+
+def _is_video(src):
+    """src 是否為影片檔(依副檔名,忽略 querystring)。"""
+    return src.strip().lower().rsplit("?", 1)[0].endswith(_VIDEO_EXTS)
+
+
+def _video_figure(alt, src):
+    """把 ![caption|poster=xxx.jpg|portrait|loop](file.mp4) 轉成點擊播放的 <video> figure。
+    poster= 必填(缺封面的影片不得進發布);portrait 加直向壓高 class;
+    loop = 無聲示範片段:自動播放 + 循環(瀏覽器只允許 muted 的 autoplay)。"""
+    parts = [p.strip() for p in alt.split("|")]
+    caption = parts[0] if parts else ""
+    poster, portrait, loop = "", False, False
+    for p in parts[1:]:
+        if p.lower().startswith("poster="):
+            poster = p.split("=", 1)[1].strip()
+        elif p.lower() == "portrait":
+            portrait = True
+        elif p.lower() == "loop":
+            loop = True
+    if not poster:
+        raise SystemExit(f"[md_to_html] 影片缺少 poster= metadata,拒絕發布:{src}")
+    cls = "kc-video portrait" if portrait else "kc-video"
+    cap = "" if caption.lower() in _PLACEHOLDER_ALT else f'\n        <figcaption>{esc(caption)}</figcaption>'
+    attrs = "autoplay muted loop playsinline preload=\"auto\"" if loop else "controls preload=\"metadata\" playsinline"
+    return (f'      <figure class="{cls}">\n'
+            f'        <video {attrs} poster="{esc(poster)}">\n'
+            f'          <source src="{esc(src)}" type="video/mp4">\n'
+            f'          您的瀏覽器不支援 HTML5 影片。\n'
+            f'        </video>{cap}\n'
+            f'      </figure>')
 
 CSS = """<style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap');
@@ -39,12 +72,31 @@ body { background:#fdfbf7; color:#2d2a26; font-family:'Noto Serif TC',serif; lin
 .btn:hover { background:#b34a2f; color:#fff; border-color:#b34a2f; }
 .hero { margin:1.5rem 0 2rem; }
 .hero img { display:block; width:100%; height:auto; border-radius:16px; box-shadow:0 12px 32px -16px rgba(80,40,25,.55); }
+.prose blockquote { margin:1.6rem 0; padding:.9rem 1.1rem; background:#f7f1e8; border-left:4px solid #e0a892; border-radius:0 8px 8px 0; }
+.prose blockquote p { margin:0 0 .5rem; text-align:left; font-size:.94rem; color:#4a423a; }
+.prose blockquote p:last-child { margin-bottom:0; }
+.prose ul { margin:1.2rem 0 1.4rem 1.4rem; list-style:disc; }
+.prose ul li { margin-bottom:.5rem; }
+.kc-tablewrap { overflow-x:auto; margin:1.6rem 0; }
+.kc-tablewrap table { border-collapse:collapse; width:100%; font-size:.88rem; }
+.kc-tablewrap th, .kc-tablewrap td { border:1px solid #e4d8ca; padding:.45rem .7rem; text-align:left; vertical-align:top; }
+.kc-tablewrap th { background:#f3ebe0; font-weight:700; color:#8a3f28; }
+.prose code { background:#efe7dc; padding:.1rem .35rem; border-radius:4px; font-size:.86em; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#7a3a24; word-break:break-all; }
+.prose a { color:#a8442a; text-decoration:underline; text-underline-offset:2px; }
+.prose a:hover { color:#7a3a24; }
+.prose pre { background:#2d2a26; color:#f1e8dc; padding:.9rem 1.1rem; border-radius:8px; overflow-x:auto; margin:1.5rem 0; font-size:.84rem; line-height:1.65; }
+.prose pre code { background:none; color:inherit; padding:0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; word-break:normal; white-space:pre; }
+.kc-hr { border:0; border-top:1px solid #e4d8ca; margin:2.2rem 0; }
 .kc-fig { margin:1.8rem 0; text-align:center; }
 .kc-fig img { display:block; max-width:100%; height:auto; margin:0 auto; border-radius:12px; box-shadow:0 8px 24px -14px rgba(80,40,25,.5); }
 .kc-fig figcaption { margin-top:.6rem; font-size:.85rem; color:#9c8e82; }
 .kc-inline { display:inline-block; max-width:100%; height:auto; border-radius:8px; vertical-align:middle; margin:.2rem; }
 .kc-row { display:flex; flex-wrap:wrap; gap:.6rem; margin:1.8rem 0; }
 .kc-row img { flex:1 1 0; min-width:140px; max-width:100%; height:auto; border-radius:12px; box-shadow:0 8px 24px -14px rgba(80,40,25,.5); object-fit:cover; }
+.kc-video { margin:1.8rem auto; text-align:center; }
+.kc-video video { display:block; width:100%; max-width:100%; height:auto; margin:0 auto; background:#000; border-radius:12px; box-shadow:0 8px 24px -14px rgba(80,40,25,.5); }
+.kc-video.portrait video { width:auto; max-width:100%; max-height:min(78vh,820px); object-fit:contain; }
+.kc-video figcaption { margin-top:.6rem; font-size:.85rem; color:#9c8e82; }
 html { scroll-behavior:smooth; }
 </style>"""
 
@@ -64,22 +116,231 @@ def og_block(title, desc, image, url):
     return "\n".join(m)
 
 
+# ── GA4 埋點 ────────────────────────────────────────────────────────────────
+# goodedunote 專案的 GA4 measurement ID(與 workshop/board/firebase-config.js 同一組)。
+# content_group 從 pathname 第一段取 slug,GA4 內建維度,不需另外註冊自訂維度。
+# 這裡是全站唯一的 <head> 產出點;既有已產出的 HTML 由 scripts/inject_ga.py 補。
+GA_ID = "G-LKR918VC0S"
+GA_SNIPPET = """<!-- GA4 · goodedunote -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-LKR918VC0S"></script>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-LKR918VC0S', {
+  content_group: (location.pathname.split('/').filter(Boolean)[0] || 'home')
+});
+</script>"""
+
+
 def head(title, og):
     return (f'<!DOCTYPE html>\n<html lang="zh-TW">\n<head>\n<meta charset="UTF-8">\n'
             f'<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
-            f'<title>{esc(title)}</title>\n{og}\n<script src="https://cdn.tailwindcss.com"></script>\n{CSS}\n</head>\n')
+            f'<title>{esc(title)}</title>\n{og}\n{GA_SNIPPET}\n<script src="https://cdn.tailwindcss.com"></script>\n{CSS}\n</head>\n')
+
+
+_URL_RE = re.compile(r'https?://[^\s<>"\'）)，。、；！？【】「」『』]+')
+
+
+def _linkify(m):
+    u = m.group(0)
+    tail = ""
+    while u and u[-1] in ".,;)":          # 尾隨標點/括號不算 URL 一部分
+        tail = u[-1] + tail
+        u = u[:-1]
+    return f'<a href="{u}" target="_blank" rel="noopener noreferrer">{u}</a>{tail}'
+
+
+_CODE_RE = re.compile(r"`([^`]+)`")
+# [文字](網址) —— 排除圖片 ![..](..)(圖片走 render_blocks 那條路)
+_MDLINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\((https?://[^)\s]+)\)")
+
+
+def _mdlink(m):
+    return (f'<a href="{m.group(2)}" target="_blank" rel="noopener noreferrer">'
+            f'{m.group(1)}</a>')
 
 
 def inline_md(text):
-    """**bold** → <strong>。esc() 之後再呼叫。
+    """`code` → <code>;[文字](網址) → <a>;**bold** → <strong>;裸 http(s) URL → 可點超連結。
+    esc() 之後再呼叫。**順序有意義**:行內碼最先(路徑不該被當連結)、markdown 連結次之
+    (2026-09-01 加入),最後才是裸網址 autolink —— 反過來的話 `](url)` 裡的網址會先被
+    linkify,產生巢狀 <a>。
+    URL 自動連結:讓逐字稿裡貼的網址讀者能直接點(esc 後圖片 src 是 .png,不會被誤連)。
     用 [^*]+ 限制不跨越下一個 *,避免吃進巢狀。"""
-    return re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+    text = _CODE_RE.sub(r"<code>\1</code>", text)
+    # markdown 連結先抽成哨符 —— 只調換順序**不夠**:mdlink 產生的
+    # `<a href="https://…">` 裡那段網址,之後的裸網址 autolink 還是會再吃一次,
+    # 變成 `<a href="<a href=…">`,屬性文字整片露在畫面上(2026-09-01 實例)。
+    slots: list[str] = []
+
+    def _stash(m):
+        slots.append(_mdlink(m))
+        return f"\x00{len(slots) - 1}\x00"
+
+    text = _MDLINK_RE.sub(_stash, text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+    text = _URL_RE.sub(_linkify, text)
+    return re.sub(r"\x00(\d+)\x00", lambda m: slots[int(m.group(1))], text)
+
+
+HTML_COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
+# 補述層的插入點標記常寫在框內(`> <!-- … -->`)。頂層那條刻意不放寬 —— 放寬會讓
+# 框首的註解在外層就被吃掉、把一個 blockquote 切成兩個;框內的由下面的 inner loop
+# 自行處理(2026-09-02 實例:mcp8-02 補述層的 TODO 被 esc() 漏到公開頁面上)。
+HTML_COMMENT_Q = re.compile(r"^(?:\s*>)*\s*<!--.*-->\s*$")
+TABLE_SEP = re.compile(r"^\s*\|[\s:|-]+\|\s*$")
+FENCE = re.compile(r"^\s*```")
+
+
+def _table_cells(s):
+    return [c.strip() for c in s.strip().strip("|").split("|")]
+
+
+def _render_table(seq, k, get):
+    """從 seq[k] 起吃掉一張表(表頭 + `|---|` 分隔列 + 資料列)。
+    `get(line)` 把原始行轉成「表格文字」(blockquote 內要先剝掉 `>`)。
+    回傳 (html, 新的 k, 這張表的 payload 字數)。"""
+    head = _table_cells(get(seq[k])); k += 2
+    rows, chars = [], sum(payload_nws(c) for c in head)
+    while k < len(seq) and get(seq[k]).lstrip().startswith("|"):
+        r = _table_cells(get(seq[k]))
+        rows.append(r); chars += sum(payload_nws(c) for c in r); k += 1
+    th = "".join(f"<th>{inline_md(esc(c))}</th>" for c in head)
+    tb = "".join("<tr>" + "".join(f"<td>{inline_md(esc(c))}</td>" for c in r) + "</tr>"
+                 for r in rows)
+    return (f'<div class="kc-tablewrap"><table><thead><tr>{th}</tr></thead>'
+            f'<tbody>{tb}</tbody></table></div>', k, chars)
+
+
+def _render_list(seq, k, get):
+    """從 seq[k] 起吃掉連續 `- ` 行。回傳 (html, 新的 k, payload 字數)。"""
+    items, chars = [], 0
+    while k < len(seq) and get(seq[k]).lstrip().startswith("- "):
+        body = get(seq[k]).lstrip()[2:].strip()
+        items.append(f"<li>{inline_md(esc(body))}</li>")
+        chars += payload_nws(body); k += 1
+    return "<ul>" + "".join(items) + "</ul>", k, chars
+
+
+def payload_nws(s):
+    """行的「內容」非空白字元數 —— 剝掉結構標記(`>`、`- `、表格 `|`、`---`、HTML 註解)
+    後再數。render_blocks 的 para_chars 與 main() 的 md_chars 共用同一把尺,
+    否則含補述層/表格的書會出現假性保留率下降(E1 同口徑原則)。"""
+    s = IMG_INLINE.sub("", s)
+    if HTML_COMMENT.match(s) or s.strip() == "---" or TABLE_SEP.match(s) or FENCE.match(s):
+        return 0
+    s = re.sub(r"^(?:\s*>)+", "", s)
+    s = re.sub(r"^\s*-\s", "", s)
+    s = s.replace("|", "")
+    return len(re.sub(r"\s", "", s))
 
 
 def render_blocks(lines_iter, first_in_sec_start=True):
-    """把段落/圖片 lines 轉成 article 內 HTML;回傳 (blocks_html_list, para_chars, first_img_src)。"""
+    """把段落/圖片/引用/表格/清單 lines 轉成 article 內 HTML;
+    回傳 (blocks_html_list, para_chars, first_img_src)。"""
     blocks, para_chars, first_img, first_in = [], 0, None, first_in_sec_start
-    for s in lines_iter:
+    seq = list(lines_iter)
+    k = 0
+    while k < len(seq):
+        s = seq[k]
+        # 圍欄碼 ```lang … ``` → <pre><code>。內容只 esc()、**不套 inline_md**
+        # (指令裡的 * 與 [ 不得被當 markdown);首行語言標記丟棄。
+        if FENCE.match(s):
+            k += 1
+            buf = []
+            while k < len(seq) and not FENCE.match(seq[k]):
+                buf.append(seq[k]); para_chars += payload_nws(seq[k]); k += 1
+            k += 1                      # 跳過收尾 ```
+            blocks.append('      <pre><code>' + esc("\n".join(buf)) + '</code></pre>')
+            first_in = False
+            continue
+        # HTML 註解(補述層區塊標記)不輸出
+        if HTML_COMMENT.match(s):
+            k += 1; continue
+        # 分隔線
+        if s.strip() == "---":
+            blocks.append('      <hr class="kc-hr">'); k += 1; continue
+        # 引用區塊:連續 `>` 行收成一個 <blockquote>,內部每行一個 <p>
+        if s.lstrip().startswith(">"):
+            inner, run = [], []
+
+            def _flush_run():
+                """連續非空 `>` 行併成同一個 <p>(以 <br> 保留斷行)。
+                markdown 的 blockquote 語意本來就是「空 `>` 才分段」;更關鍵的是
+                **粗體跨行**(補述框常把一句話斷成兩行)只有在併行後才配得起來 ——
+                逐行渲染會讓 `**` 原封留在畫面上(§ S6.6)。"""
+                if not run:
+                    return
+                joined = inline_md(esc("\n".join(run))).replace("\n", "<br>")
+                inner.append(f'<p>{joined}</p>')
+                run.clear()
+
+            while k < len(seq) and seq[k].lstrip().startswith(">"):
+                body = seq[k].lstrip()[1:].strip()
+                # 圍欄碼可巢狀在補述框內(框裡放可複製的指令)。剝掉 `>` 後若是 ```,
+                # 就在 <blockquote> 內收成 <pre><code>,而不是逐行 <p>。
+                if body.startswith("```"):
+                    _flush_run()
+                    k += 1
+                    buf = []
+                    while k < len(seq) and seq[k].lstrip().startswith(">"):
+                        inner_body = seq[k].lstrip()[1:]
+                        if inner_body.strip().startswith("```"):
+                            k += 1
+                            break
+                        buf.append(inner_body[1:] if inner_body.startswith(" ") else inner_body)
+                        para_chars += payload_nws(inner_body)
+                        k += 1
+                    inner.append('<pre><code>' + esc("\n".join(buf)) + '</code></pre>')
+                    continue
+                _q = lambda x: x.lstrip()[1:].lstrip()      # 剝掉 `>` 後的表格文字
+                # 補述框內的表格:表頭 + `|---|` 分隔列
+                if (body.startswith("|") and k + 1 < len(seq)
+                        and seq[k + 1].lstrip().startswith(">")
+                        and TABLE_SEP.match(_q(seq[k + 1]))):
+                    _flush_run()
+                    html_, k, chars = _render_table(seq, k, _q)
+                    inner.append(html_); para_chars += chars
+                    continue
+                # 補述框內的清單
+                if body.startswith("- "):
+                    _flush_run()
+                    html_, k, chars = _render_list(seq, k, _q)
+                    inner.append(html_); para_chars += chars
+                    continue
+                # 框內 HTML 註解(補述插入點標記)丟棄 —— 不丟會被 esc() 跳脫成
+                # `&lt;!-- … --&gt;` 的可見文字,把內部 TODO 漏到公開頁面上。
+                if HTML_COMMENT_Q.match(body):
+                    _flush_run(); k += 1; continue
+                # 框內分隔線(頂層已支援,框內漏掉會渲染成字面 `---`)
+                if body.strip() == "---":
+                    _flush_run(); inner.append('<hr class="kc-hr">'); k += 1; continue
+                if body:
+                    run.append(body)
+                    para_chars += payload_nws(body)
+                else:                       # `>` 空行 = 段落分隔
+                    _flush_run()
+                k += 1
+            _flush_run()
+            blocks.append('      <blockquote>' + "".join(inner) + '</blockquote>')
+            first_in = False
+            continue
+        # 表格:表頭 + 分隔列 + 資料列
+        if s.lstrip().startswith("|") and k + 1 < len(seq) and TABLE_SEP.match(seq[k + 1]):
+            html_, k, chars = _render_table(seq, k, lambda x: x)
+            para_chars += chars
+            blocks.append("      " + html_)
+            first_in = False
+            continue
+        # 無序清單:連續 `- ` 行收成一個 <ul>
+        if s.lstrip().startswith("- "):
+            html_, k, chars = _render_list(seq, k, lambda x: x)
+            para_chars += chars
+            blocks.append("      " + html_)
+            first_in = False
+            continue
+        k += 1
         if s.startswith("### "):
             blocks.append(f'      <h3>{inline_md(esc(s[4:].strip()))}</h3>'); continue
         if s.startswith("## "):  # 單篇連續模式:## 是文章內段落標題(h2),不是分頁邊界
@@ -87,6 +348,9 @@ def render_blocks(lines_iter, first_in_sec_start=True):
         imgs = IMG_INLINE.findall(s)
         remainder = re.sub(r"[·、,，.\s]+", "", IMG_INLINE.sub("", s))
         if imgs and remainder == "":
+            # 影片:單一 .mp4/.mov 媒體行 → 點擊播放 <video>(不設為 OG 首圖,OG 只用靜圖)
+            if len(imgs) == 1 and _is_video(imgs[0][1]):
+                blocks.append(_video_figure(imgs[0][0], imgs[0][1])); continue
             if first_img is None: first_img = imgs[0][1]
             if len(imgs) == 1:
                 alt, src = imgs[0]
@@ -296,8 +560,9 @@ def main():
 
     # QAQC
     md_lines = Path(a.md).read_text(encoding="utf-8").splitlines()
-    md_body = "".join(IMG_INLINE.sub("", l) for l in md_lines if l.strip() and not l.startswith("#") and not (l.startswith("*") and l.rstrip().endswith("*")))
-    md_chars = len(re.sub(r"\s", "", md_body))
+    md_chars = sum(payload_nws(l) for l in md_lines
+                   if l.strip() and not l.startswith("#")
+                   and not (l.startswith("*") and l.rstrip().endswith("*")))
     mode = "單篇連續" if a.single else ("多頁" if a.multipage else "單頁SPA")
     retention = total_chars / max(1, md_chars)
     unit = "段落" if a.single else "章節"

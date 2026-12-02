@@ -5,6 +5,18 @@
     "translate_en_zhtw": "gemini-4-hydrogen-medium",
     "translate_fallback": "gemini-4-neon-medium",
     "vision_describe": "gemini-4-hydrogen-medium",
+    "vision_describe_fallback": [
+      "gemini-4-hydrogen-medium",
+      "gemini-4-hydrogen-high",
+      "gemini-4-hydrogen-low",
+      "gemini-3.8-flash-medium",
+      "gemini-3.7-flash-medium",
+      "gemini-3.6-flash-medium",
+      "gemini-3.8-flash-low",
+      "gemini-3.7-flash-low",
+      "gemini-3.6-flash-low"
+    ],
+    "anchor_review": "gemini-4-hydrogen-medium",
     "code_review": "gemini-4-neon-high",
     "code_review_escalate": "gemini-4-carbon-high"
   },

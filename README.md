@@ -60,6 +60,8 @@ python3 scripts/session.py new "諮詢錄音.m4a" \
 | **去時間軸、合併、通順的對話稿** | `phase-b` ⭐(預設) | `cleaned.md` | **大宗使用者的終點** |
 | 標點正規化(全形 + 預告語冒號) | `phase-c` | (精修 cleaned.md) | cleaned.md **出版前強制門**(§ R7) |
 | 通順 / hook(內容指涉型承接) | `phase-d` | (精修 cleaned.md) | cleaned.md **出版前強制門**(§ R8) |
+| 圖片理解(產圖片內容矩陣) | `images` | `image_notes.json` + `images_readme.md` | 帶 `--images <dir>` 時;agy 逐張讀圖產 JSON |
+| 自動插圖(錨點放置) | `image-insert` | (cleaned.md 內嵌 `![]()`) | 帶 `--images <dir>` 時(§ S4.5.11) |
 | 加專有名詞百科補充 | `enhance` | `enhanced.md` | 主題陌生的讀者 |
 | 以某立場(身份/角色)置入的好學生筆記 | `notes` | `notes_<立場>.md` | 學習者自用 |
 | 出版成可分享網頁 | (獨立指令 `publish_goodedunote.sh`,非 `--stop-at`) | `<slug>.html` + 線上網址 | 把筆記做成網頁分享(Step 5) |
@@ -67,7 +69,27 @@ python3 scripts/session.py new "諮詢錄音.m4a" \
 > **Phase C / Phase D(原 Step 2.2/2.5)= cleaned.md 出版前的強制門**(CLAUDE.md 原則 9):
 > 產出 cleaned.md 後,標點正規化(`scripts/normalize_punctuation.py`,§ R7)與通順/hook(§ R8)必須完成,
 > `scripts/prepublish_gate.py`(由 `publish_goodedunote.sh` 開頭呼叫)會擋下未過 Phase C/D 的出版。
+
+### 營運後台(`goodedunote.web.app/admin/`)
+
+出版之外的另一個面:**看文章點擊統計、管電子報通訊錄**。Google 登入 + Firestore
+`admins/` 白名單保護,設計沿用主站視覺。權威規範見 **CLAUDE.md 原則 10**;
+名冊來源 `~/Desktop/GWS/data/` **全程唯讀**。
+
+```bash
+python3 scripts/seed_admin.py                      # 管理員白名單 + 封鎖理由(冪等)
+python3 scripts/import_roster.py --dry-run         # 先看要匯入什麼
+python3 scripts/import_roster.py --reconcile       # 與 GWS 權威 stats 對帳
+python3 scripts/import_roster.py                   # 實際寫入(可 --rollback <batch>)
+python3 scripts/sync_ga_stats.py --discover        # 取得 GA4 property ID
+python3 scripts/sync_ga_stats.py --days 30         # 拉統計進 Firestore
+```
+
 > 與 Phase A/B 同樣操作同一份 cleaned.md;Step 3+ 才換產物。
+
+> **多場次書要先做 Step 4.5 場次狀態收斂**(CLAUDE.md 原則 8 / § S4.5.13):錄音若是「拆檔(每檔一場)」或
+> 「一檔多講者」,先跑 `classify_session.py` 判狀態(分類後停等確認)→ `build_book_master.py` 收斂成同一
+> canonical master → `step45_converge.py` dry-run 驗 `session==toc==##`,兩型態才會出版成一致的書。
 
 > **Step 5(出版)是獨立的一層**:把任一 md 產物轉成分頁式 HTML,deploy 到 Firebase 的 **`goodedunote`** 專案
 > (`https://goodedunote.web.app/<slug>/`,每篇一個子路徑)。
@@ -139,7 +161,7 @@ Step 6  **publish_qaqc audit(306 項)**
 | 你做的 | 系統做的 |
 |---|---|
 | 提供音檔 + **context(務必含每位講者人名/產品專名**,ASR 對專名最不可靠) | 轉錄/清理/校稿/標點/hook,全程零省略 |
-| (可選)自己排圖前先讀 `images_readme.md`,看見簡報中你沒注意到的細節 | describe 必跑;AI 放圖時 supervisor 反塌陷 + Haiku 複核 |
+| (可選)自己排圖前先讀 `images_readme.md`,看見簡報中你沒注意到的細節 | describe 必跑(Gemini 4 Hydrogen);AI 放圖時 supervisor 反塌陷 + Hydrogen 逐張三立場校位 |
 | (可選)手改 cleaned.md:改專名、拆段、刪口語——**你的終稿是權威**,刻意連放/重複圖會被標 human_grouped 放行 | 手改的 diff 會回流成規則(本輪已把你的段落風格 60~120 字寫進 §R2,Peggy 場驗證自動達標 71%) |
 | 按「發」(deploy 永遠人工扳機) | gate 擋壞件、audit 事後驗、fail 自動開單 |
 | **認真閱讀與學習內容本身** | 資料正確性由迴圈把關 |
@@ -182,6 +204,22 @@ GitHub Pages 部署版:`https://shuotao.github.io/GENAI/web/studio.html`
 
 ---
 
+## 🗺️ 文件地圖(2026-10-12 重構後)
+
+權威規範在 [`CLAUDE.md`](./CLAUDE.md);它只留原則與索引,細節在 `docs/`:
+[`tools.md`](./docs/tools.md)(**60 支工具的唯一清單**,有閘門)、
+[`architecture.md`](./docs/architecture.md)、
+[`gotchas.md`](./docs/gotchas.md)(實戰踩坑紀錄)、
+[`model-routing.md`](./docs/model-routing.md)(多模型/跨 CLI 分工)、
+[`admin-backend.md`](./docs/admin-backend.md)(營運後台)。
+規則 SSoT 在 [`prompts/qaqc_core_rules.md`](./prompts/qaqc_core_rules.md)(§ R)與
+[`prompts/publish_qaqc.md`](./prompts/publish_qaqc.md)(§ S)。
+
+> 改了 `scripts/` 或 `--stop-at`?**提交前跑 `python3 scripts/tests/test_docs_sync.py`**
+> —— 工具清單與停點集合跟程式不同步就會紅燈。
+
+---
+
 ## 📂 專案架構與目錄說明
 
 本專案採用靜態網頁架構，結構清晰，便於本機閱覽與部署。
@@ -211,9 +249,17 @@ GitHub Pages 部署版:`https://shuotao.github.io/GENAI/web/studio.html`
 - **`session.py`**: Pipeline 統籌器,一行命令跑完 Groq 轉錄 → Phase A → Phase B → Phase C → Phase D →(選)Step 3 補名詞 →(選)Step 4 筆記;偵測 host engine 決定打 API 或寫 marker 交對話 agent(原則 5)
 - **`qaqc_phase_b.py`**: Gemini-powered 校稿(merged / polish〔Phase C 冒號+Phase D hook〕/ enhance / notes / structured 模式)
 - **`normalize_punctuation.py`**: Phase C 全形化確定性工具(§ R7.1;中文句一律全形,保護小數/網址/網域/檔名/碼/markdown 連結)
-- **`prepublish_gate.py`**: 出版前強制門(原則 9)— 檢查 Phase C/D 完成戳記 + 無殘留 marker + 全形 lint
-- **`publish_goodedunote.sh`** + **`publish_qaqc.py`**: Step 5 出版(md→HTML→壓圖→deploy;拆分依講者數:單一講者一場用 `--single` 單篇連續、多講者用 `--multipage`,見 CLAUDE.md 原則 8)與 Step 6 出版後 audit
-- **`describe_images.py`** + **`dedupe_images.py`** + **`propose_anchors.py`** + **`insert_images.py`** + **`pipeline_autopilot.sh`**: 圖片理解(Antigravity headless;必跑,產 `images_readme.md` 描述伴讀供手排圖者參考)→ Haiku 自動插圖 → 閉環入口(`session.py --images <dir>`,見 prompts/publish_qaqc.md § S4.5.11)
+- **`prepublish_gate.py`**: 出版前強制門(原則 9)— 檢查 Phase C/D 完成戳記 + 無殘留 marker + 全形 lint + **連結語法殘留**(§ S6.14:`[文字](網址)` 在本管線會渲染成字面文字,一律改用空格包夾的裸網址)
+- **`s2t_normalize.py`**: 簡體漂移正規化(OpenCC `s2tw`,確定性;原則 6)— `GROQ_NO_PROMPT=1` 重轉(Common Gotchas #7)會同時拿掉 Whisper 的繁中語言先驗，輸出片段性漂移成簡體；本工具只換字形不換詞彙(刻意不用 `s2twp`)，並保護「台/只/了/面」等台灣正體本來就正確的同形字，對正體檔為 no-op、可安全重跑
+- **`para_len_check.py`**: Phase B 段落長度量測(§ R2.1 目標 60~120 CJK 字)— 只量測不切段(切在哪是語意判斷);判準刻意不對稱,超長才 fail、過短僅提醒(§ R2.1 明寫「寧短勿長」)
+- **`phase_d_check.py`**: Phase D「只插入、不改寫」的機械證明(§ R8.2)— 先 `--snapshot` 存 base,事後驗段落數 1:1 + **原文字元須為新文字的子序列**(任何刪改都會被抓出位置)+ CJK 成長率上限
+- **`describe_images.py`**: 圖片理解(Antigravity headless)— **預設 model 取自 `config/models.json`,啟動時 `resolve_model()` 對 `agy models` 解析**:Antigravity 會下架舊 model(2026-09-01「Gemini 3.5 Flash (Medium)」整批失效、三張連續失敗直接熔斷),清單裡沒有就依 `agy.vision_describe_fallback` 偏好序自動退而求其次,一次改名不該擋掉整批
+- **`insert_images.py`**: 自動插圖(§ S4.5.11)— `content_lines(skip_quote=True)` 讓**錨點行空間排除補述層**(`>` 行與 `<!-- ▍補述層開始/結束 -->` 區塊),圖只插在講者段落後、相關性計分不吃補述框的 repo metadata;**零省略驗證不開此旗標**,補述框本身照樣被納入「原內容行 1:1 不變」(§ S4.5.15)
+- **`classify_session.py`** + **`build_book_master.py`** + **`step45_converge.py`**: Step 4.5 場次狀態分類與收斂 — 把「拆檔錄音(State A)」與「一檔多講者(State B)」都收斂成同一 canonical master,確保出版一致;`build_book_master` 另負責**把 `s{k}-` 前綴圖檔實體化到 `build/<slug>/_imgsrc/`**(它發明前綴,就得讓檔案存在,否則 State A 含圖書出版後線上圖全 404)、並**保留 blockquote**交給 md_to_html 渲染;`step45_converge.py` 做 dry-run 驗 `session==toc==##`(規則見 CLAUDE.md 原則 8 / prompts/publish_qaqc.md § S4.5.13;取代寫死的 `build_genai2026_day1/day2.py`)
+- **`publish_goodedunote.sh`** + **`publish_qaqc.py`**: Step 5 出版(md→HTML→壓圖→deploy;`DRY_RUN=1` 可停在部署前;拆分依講者數:單一講者一場用 `--single` 單篇連續、多講者用 `--multipage`,見 CLAUDE.md 原則 8)與 Step 6 出版後 audit(S6.1–S6.6 + **S6.14 連結語法殘留**)
+- **`dialogue_check.py`**: 多講者座談對談歸屬與順序檢核(純 stdlib、確定性)— D1 講者標籤覆蓋、D2 對照 `reference_notes.md` 的 LIS 順序率/anchor 覆蓋、D3 跨講者混併警告;`prepublish_gate.py` § S4.5.14 出版前擋、`publish_qaqc.py` § S6.13 出版後 audit(規則見 prompts/publish_qaqc.md § S4.5.14 / § S6.13)
+- **`gnote_db.py`** / **`seed_admin.py`** / **`import_roster.py`** / **`sync_ga_stats.py`** / **`inject_ga.py`**: goodedunote 營運後台(`goodedunote.web.app/admin/`)的本機工具鏈 — 共用 Firestore 連線層、管理員白名單種子、GWS 名冊匯入(唯讀 GWS,`--dry-run`/`--reconcile`/`--rollback`)、GA4 統計同步、既有 HTML 補埋點。規範見 CLAUDE.md 原則 10
+- **`describe_images.py`** + **`dedupe_images.py`** + **`propose_anchors.py`** + **`insert_images.py`** + **`pipeline_autopilot.sh`**: 圖片理解(Antigravity headless;模型見 `config/models.json` `agy.vision_describe`;必跑,產 `images_readme.md` 描述伴讀供手排圖者參考)→ `anchor_review.py review`(同模型逐張校位)→ 自動插圖 → 閉環入口(`session.py --images <dir>`,見 prompts/publish_qaqc.md § S4.5.11)
 - **`extract_frames.py`** + **`para_times.py`** + **`anchors_by_time.py`**: **影片截圖插圖**(2026-12-02)— ffmpeg 場景偵測截圖(含 `t_sec`)→ cleaned.md 每行對回 SRT 時間 → 依時間決定插入點(取代文字相似度猜位置),產物直接餵 `insert_images.py --apply`;`dedupe_images.py` 對影片幀加 90 秒時間閘
 - **`placement_check.py`** + **`placement_supervisor.py`** + **`finalize_placement.py`**: 插圖分佈/順序監管(反塌陷、不逆位、去重間距;§ S4.5.11)
 - **`pipeline_logger.py`**: Step1~6 結構化 log(`pipeline_log.jsonl` / `build/pipeline_runs.jsonl`)+ check fail 自動進 `build/improvement_queue.jsonl` 的 return-and-improvement 迴圈
@@ -280,7 +326,7 @@ Physics of Insight 網頁支持離線閱覽,不需要 server。直接進入 `web
 
 | 症狀 | 原因與解法 |
 |------|-----------|
-| `scripts/session.py` 跑到一半出 400 error 且 context 很長 | Groq Whisper prompt 有 **896 字元上限**(characters,非 bytes)。腳本已自動裁切;若仍過長請縮短 `--context` |
+| `scripts/session.py` 跑到一半出 400 error 且 context 很長 | Groq Whisper prompt 上限 896 **以 UTF-8 bytes 計**(中文約 298 字;見 docs/gotchas.md #1)。腳本已自動按 bytes 裁切;且主轉錄預設不送 prompt(#8) |
 | Web Studio 的 domain 下拉選單空白 | 用 `file://` 開啟時 fetch 被擋。改用 `python3 -m http.server 8080` |
 | CLI 跑出 `ffmpeg: command not found` | 裝 ffmpeg:`brew install ffmpeg` 或 `apt install ffmpeg` |
 | Python syntax error on `str \| None` | 需要 Python ≥ 3.10。檢查 `python3 --version` |

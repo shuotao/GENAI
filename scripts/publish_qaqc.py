@@ -2,7 +2,7 @@
 """scripts/publish_qaqc.py — Step 6 出版後 QAQC 自動審查腳本
 
 讀 scripts/publish/goodedunote/public/data.js + 各 slug 目錄,對照
-prompts/publish_qaqc.md § S6 規則,逐 slug 跑 S6.1–S6.6 檢查。
+prompts/publish_qaqc.md § S6 規則,逐 slug 跑 S6.1–S6.6 + S6.14 檢查。
 
 用法:
     python3 scripts/publish_qaqc.py            # 審查所有非 placeholder 的 book
@@ -17,6 +17,14 @@ import argparse
 import re
 import sys
 from pathlib import Path
+
+# 2026-10-12:複核引擎白名單。原本三支工具各自硬寫 ("haiku-reviewed","human"),
+# 導致任何其他複核者產出的 anchor 被**靜默丟棄**(finalize_placement)或被當成
+# 未複核而擋下(prepublish_gate / publish_qaqc)。四角色鏈(§ S4.5.11)規劃讓 Codex
+# 找插入位、Opus 驗證,但那些標籤進不了白名單 —— 規劃與實作在此處對不上。
+# 現改為單一常數,新增複核者只動這一行。
+REVIEWED_ENGINES = ("haiku-reviewed", "human", "codex-reviewed", "opus-reviewed",
+                    "tri-view-reviewed")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PUB = PROJECT_ROOT / "scripts/publish/goodedunote/public"
@@ -372,9 +380,26 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
     # 多場書(如 genai2026-day1)聚合多個 session 的圖 → 合併所有相關 session 的 notes。
     sessions_root = PROJECT_ROOT / "sessions"
     import json as _json
-    notes_files = [sess for sess in
-                   (sessions_root.glob("*/image_notes.json") if sessions_root.is_dir() else [])
-                   if slug in sess.parent.name or _notes_match_slug(sess, slug_dir)]
+    book_meta_path = PROJECT_ROOT / "build" / slug / "book.json"
+    source_order: dict[str, int] = {}
+    if book_meta_path.is_file():
+        try:
+            source_order = {
+                Path(src).name: i for i, src in enumerate(
+                    _json.loads(book_meta_path.read_text(encoding="utf-8")).get("sources", []), 1
+                )
+            }
+        except Exception:  # noqa: BLE001
+            source_order = {}
+    if source_order:
+        notes_files = [
+            sessions_root / src / "image_notes.json" for src in source_order
+            if (sessions_root / src / "image_notes.json").is_file()
+        ]
+    else:
+        notes_files = [sess for sess in
+                       (sessions_root.glob("*/image_notes.json") if sessions_root.is_dir() else [])
+                       if slug in sess.parent.name or _notes_match_slug(sess, slug_dir)]
     notes: dict = {}   # 有 image_notes 時填入;無則保持空(S6.11.b/c 不依賴它)
     if not notes_files:
         results.append(("S6.11 圖文相關性", True, "無 image_notes.json(舊書/無圖流程),跳過"))
@@ -385,10 +410,22 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
         notes = {}
         for nf in notes_files:
             for n in _json.loads(nf.read_text(encoding="utf-8")):
-                notes[n["file"]] = n  # 跨 session 合併(檔名唯一)
+                source_idx = source_order.get(nf.parent.name)
+                key = f"s{source_idx}-{Path(n['file']).name}" if source_idx else n["file"]
+                notes[key] = n
+                # 2026-10-12:單篇(single)書的部署夾不保留子目錄,HTML 的 src 是 basename,
+                # 但 image_notes 的 file 可能是 "images/IMG_x.JPG"。查詢端的
+                # `notes.get(src) or notes.get(Path(src).name)` 只救得了反方向,
+                # 這裡補上 basename 鍵才對稱,否則整本書每張圖都誤報「無描述條目」。
+                notes.setdefault(Path(n["file"]).name, n)
+        # 2026-10-15:多場書只有部分 source 留有 image_notes(例 au2026:原 12 場 session
+        # 已移走,只有後接的第 13 場有描述)→ 無 notes 的那幾場同「舊書無 notes」口徑跳過,
+        # 否則它們的每張 sN- 圖都誤報「無描述條目」。有 notes 的場次照驗。
+        noted_idx = {source_order[nf.parent.name] for nf in notes_files
+                     if nf.parent.name in source_order}
         bad_corr = []
         soft_corr = []  # 執行者(Haiku)已複核卻低分:多為離題番外圖 → 警告不擋
-        checked = 0
+        checked = skipped_unnoted = 0
         for p in pages:
             html = p.read_text(encoding="utf-8")
             body = re.sub(r"<head>.*?</head>", "", html, flags=re.S)
@@ -397,10 +434,18 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
             for i, (tag, inner) in enumerate(blocks):
                 if tag != "figure":
                     continue
+                # 2026-10-17:影片 figure(kc-video)不是投影片管線的圖,image_notes 不會有它;
+                # 原本 <source src=*.mp4> 被當圖抓去比對 → 誤報「無描述條目」(au2026 s13 實測)。
+                if "<video" in inner:
+                    continue
                 msrc = re.search(r'src="([^"]+)"', inner)
                 if not msrc or msrc.group(1) == "cover.jpg":
                     continue
                 n = notes.get(msrc.group(1)) or notes.get(Path(msrc.group(1)).name)
+                mpre = re.match(r"s(\d+)-", Path(msrc.group(1)).name)
+                if not n and noted_idx and mpre and int(mpre.group(1)) not in noted_idx:
+                    skipped_unnoted += 1
+                    continue
                 if not n:
                     bad_corr.append(f"{msrc.group(1)}: 無描述條目")
                     continue
@@ -419,11 +464,13 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
                     eng = (n.get("anchor") or {}).get("engine", "")
                     # 軟性(警告不擋):haiku-reviewed/human 已複核;deck-flow 依放映序流水放置;
                     # human_grouped = 使用者手動排定的位置(相關性對手排章屬建議性)。
-                    if eng in ("haiku-reviewed", "human", "deck-flow") or n.get("human_grouped"):
+                    if eng in REVIEWED_ENGINES + ("deck-flow",) or n.get("human_grouped"):
                         soft_corr.append(f"{msrc.group(1)}(score={s:.3f})")
                     else:
                         bad_corr.append(f"{msrc.group(1)}: score={s:.3f} 與上下文不相關")
         detail = f"{checked} 張圖皆 ≥ fail 門檻" if not bad_corr else "; ".join(bad_corr[:4])
+        if skipped_unnoted:
+            detail += f"(另 {skipped_unnoted} 張屬無 image_notes 的場次,跳過)"
         if soft_corr:
             detail += f";⚠ 執行者已複核的低分離題圖 {len(soft_corr)}(不擋): {soft_corr[:3]}"
         results.append(("S6.11 圖文相關性(描述↔上下文)", not bad_corr, detail))
@@ -489,7 +536,9 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
         # (a) 孤兒圖:目錄裡有、但沒有任何 HTML 引用(去重後未清/殘留)
         referenced = set()
         for p in pages:
-            referenced.update(re.findall(r'src="([^"]+)"', p.read_text(encoding="utf-8")))
+            txt = p.read_text(encoding="utf-8")
+            referenced.update(re.findall(r'src="([^"]+)"', txt))
+            referenced.update(re.findall(r'poster="([^"]+)"', txt))  # <video poster> 封面也算引用
         orphans = [f.name for f in img_files if f.name not in referenced]
         results.append((
             "S6.12 無孤兒圖片(檔案都被頁面引用)",
@@ -524,6 +573,80 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
             f"重複組: {exact_dupes}" if exact_dupes else f"md5 全唯一{near_note}",
         ))
 
+    # S6.13 座談歸屬與順序 audit(2026-07-23 引入,§ S4.5.14 / § S6.13)
+    # 只對「build/<slug>/book.json 存在且任一 source session 有 reference_notes.md」的
+    # 書執行(single:true 直接 skip;舊書零影響)。
+    book_json = PROJECT_ROOT / "build" / slug / "book.json"
+    if book_json.is_file() and not is_single:
+        import json as _json2
+        try:
+            book_meta = _json2.loads(book_json.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            book_meta = None
+        panel_sources = []
+        if book_meta:
+            for src_slug in book_meta.get("sources", []):
+                if (PROJECT_ROOT / "sessions" / src_slug / "reference_notes.md").is_file():
+                    panel_sources.append(src_slug)
+        if panel_sources:
+            parts = []
+            all_ok = True
+            for i, src_slug in enumerate(panel_sources):
+                s_dir = PROJECT_ROOT / "sessions" / src_slug
+                r = s_dir / "dialogue_report.json"
+                if not r.is_file():
+                    all_ok = False
+                    parts.append(f"{src_slug}: 缺 dialogue_report.json")
+                    continue
+                try:
+                    rep = _json2.loads(r.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001
+                    all_ok = False
+                    parts.append(f"{src_slug}: dialogue_report.json 格式錯誤")
+                    continue
+                report_ok = bool(rep.get("applicable")) and bool(rep.get("converged"))
+                if not report_ok:
+                    all_ok = False
+
+                # 已部署 HTML:對應 session-N.html(N = sources index+1),或 single-page 用 index.html
+                src_idx = book_meta.get("sources", []).index(src_slug)
+                page = slug_dir / f"session-{src_idx + 1}.html" if sessions else index_path
+                if not page.is_file():
+                    all_ok = False
+                    parts.append(f"{src_slug}: report {'converged' if report_ok else 'not converged'}, "
+                                 f"html {page.name} 不存在")
+                    continue
+                html = page.read_text(encoding="utf-8")
+                body = re.sub(r"<head>.*?</head>", "", html, flags=re.S)
+                body = re.sub(r"<footer\b.*?</footer>", "", body, flags=re.S)
+                body = re.sub(r"<nav\b.*?</nav>", "", body, flags=re.S)
+                # 編註/延伸參考/附錄 = 編輯性附錄,非講者對談,截斷不計入標籤覆蓋(對齊 dialogue_check)
+                body = re.split(r"<h[1-6][^>]*>[^<]*(?:延伸參考|編註|附錄)", body, maxsplit=1, flags=re.S)[0]
+                body_paras = re.findall(r"<p\b[^>]*>(.*?)</p>", body, flags=re.S)
+                total_p = len(body_paras)
+                # roster 從 speakers[src_idx].full 抽
+                full = ""
+                spk = book_meta.get("speakers", [])
+                if src_idx < len(spk):
+                    full = (spk[src_idx] or {}).get("full", "")
+                roster_names = {p.strip().replace("（主持）", "") for p in full.split("×") if p.strip()}
+                allowed_names = roster_names | {"觀眾", "現場提問", "主持人", "全場", "Discord"}
+                label_re = re.compile(
+                    r"^(?:" + "|".join(re.escape(n) for n in allowed_names) + r")："
+                ) if allowed_names else None
+                labeled_p = 0
+                for inner in body_paras:
+                    text = _TAG_RE.sub("", inner).strip()
+                    if label_re and label_re.match(text):
+                        labeled_p += 1
+                html_ratio = (labeled_p / total_p) if total_p else 0.0
+                html_ok = total_p > 0 and html_ratio >= 0.95
+                if not html_ok:
+                    all_ok = False
+                parts.append(f"{src_slug}: report {'converged' if report_ok else 'not converged'}, "
+                             f"html label {labeled_p}/{total_p}")
+            results.append(("S6.13 座談歸屬與順序", all_ok, "; ".join(parts)))
+
     # S6.6 dropcap 不套 **bold** 開頭
     bad_dropcap = []
     for p in pages:
@@ -548,6 +671,57 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
         "S6.6 markdown **bold** 已轉 <strong>",
         not bad_md,
         f"字面 ** 殘留於: {bad_md}" if bad_md else "no literal ** in body",
+    ))
+
+    # S6.14 連結語法殘留(2026-09-01 更新語意)— `[文字](網址)` 已由 inline_md() 原生
+    # 渲染成 <a>,所以渲染後**還看得到字面 `[..](`** 就代表那個連結是壞的
+    # (非 http(s) 協定、網址含空白、或跨行斷開),照樣要擋。
+    bad_link = []
+    for p in pages:
+        html = p.read_text(encoding="utf-8")
+        for m in re.finditer(r"(?:<p[^>]*>|<h[23]>)(.*?)</(?:p|h[23])>", html, re.S):
+            seg = m.group(1)
+            # 圖片在此階段已是 <img>,不會留 ![..](..);故只要出現 [..](  即為破掉的連結
+            if re.search(r"\[[^\]]*\]\(", seg):
+                bad_link.append(f"{p.name}: {re.sub(r'<[^>]+>', '', seg)[:60]}")
+                break
+    results.append((
+        "S6.14 無 [文字](網址) 字面殘留",
+        not bad_link,
+        f"破損連結: {bad_link[:3]}" if bad_link else f"all {len(pages)} pages OK",
+    ))
+
+    # S6.14.c 破損 <a> 標籤(2026-09-01 引入)— markdown 連結轉成 <a href="URL" …> 之後,
+    # 若裸網址 autolink 又吃了 href 屬性裡那段 URL,會產生 `<a href="<a href=…">`,
+    # 屬性文字(target="_blank" rel="noopener…)整片露在畫面上。事後掃「文字節點裡
+    # 出現 HTML 屬性字樣」即可抓到,這是 deploy 前唯一會漏的那種破法。
+    bad_attr = []
+    for p_ in pages:
+        html_ = p_.read_text(encoding="utf-8")
+        for m in re.finditer(r"(?:<p[^>]*>|<h[23]>|<li>|<td>)(.*?)</(?:p|h[23]|li|td)>",
+                             html_, re.S):
+            txt = re.sub(r"<[^>]+>", "", m.group(1))          # 去標籤後剩下的可見文字
+            if 'target="_blank"' in txt or 'rel="noopener' in txt or "<a href=" in txt:
+                bad_attr.append(f"{p_.name}: {txt.strip()[:60]}")
+                break
+    results.append((
+        "S6.14.c 無破損 <a> 標籤(屬性外露)",
+        not bad_attr,
+        f"破損: {bad_attr[:3]}" if bad_attr else f"all {len(pages)} pages OK",
+    ))
+
+    # S6.14.b 圍欄碼殘留(2026-09-01 引入)— ``` 已由 render_blocks 轉成 <pre><code>,
+    # 正文若還看得到字面 ``` 代表圍欄沒成對(開了沒關),整段會爛掉。
+    bad_fence = []
+    for p in pages:
+        body = p.read_text(encoding="utf-8").split("<article", 1)[-1]
+        body = re.sub(r"<pre>.*?</pre>", "", body, flags=re.S)   # 真正的碼區塊不算
+        if "```" in body:
+            bad_fence.append(p.name)
+    results.append((
+        "S6.14.b 無 ``` 圍欄碼字面殘留",
+        not bad_fence,
+        f"圍欄未成對: {bad_fence[:3]}" if bad_fence else f"all {len(pages)} pages OK",
     ))
 
     return results
