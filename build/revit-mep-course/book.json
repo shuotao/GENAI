@@ -1,0 +1,43 @@
+{
+  "slug": "revit-mep-course",
+  "title": "REVIT MEP 課程",
+  "subtitle": "Autodesk Revit MEP 教育訓練｜OITC 線上課程",
+  "shelf": "reading",
+  "state": "A",
+  "recommended_mode": "multipage",
+  "sources": [
+    "sessions/2026-12-02_Day1-REVIT基本介面介紹消防系統",
+    "build/revit-mep-course/_stage/2026-12-02_Day2給排水系統"
+  ],
+  "_note": "State A 要求每檔恰 1 個 # 講題;Day2 的 cleaned.md 沒有 #,故在 build/revit-mep-course/_stage/<同名 session>/ 放一份「補 1 行 # 標題 + 複製 images/」的副本(該 # 行在 build 時即被丟棄,正文零改動;session 本身不動)。目錄名必須與 session 同名,publish_qaqc 的 S6.11 才會以 Path(src).name 對回 sessions/<name>/image_notes.json。_stage 被 gitignore,重建指令見 _rebuild。",
+  "_rebuild": "S=build/revit-mep-course/_stage/2026-12-02_Day2給排水系統; mkdir -p $S && { printf '# Day2 給排水系統\\n\\n'; cat sessions/2026-12-02_Day2給排水系統/cleaned.md; } > $S/cleaned.md && cp -r sessions/2026-12-02_Day2給排水系統/images $S/",
+  "redact": {
+    "_why": "Teams 錄影:右側與會者欄(學員姓名/頭像)、工作列、講者名牌一律裁掉;整張是與會者名單/會議聊天的截圖剔除。build 後必跑 scripts/redact_book_images.py。",
+    "from_size": [1568, 882],
+    "crop": [0, 55, 1368, 792],
+    "drop": [
+      "s1-frame_00h00m04s.png",
+      "s1-frame_00h22m20s.png",
+      "s1-frame_01h27m39s.png",
+      "s1-frame_03h55m14s.png",
+      "s2-frame_00h00m03s.png",
+      "s2-frame_02h09m28s.png"
+    ]
+  },
+  "speakers": [
+    {
+      "category": "Day1（11/27 線上）",
+      "name": "OITC 講師",
+      "full": "OITC 講師 · Autodesk Revit MEP 教育訓練",
+      "talk": "REVIT 基本介面介紹＋消防系統"
+    },
+    {
+      "category": "Day2（11/30 線上）",
+      "name": "OITC 講師",
+      "full": "OITC 講師 · Autodesk Revit MEP 教育訓練",
+      "talk": "給排水系統"
+    }
+  ],
+  "venue": "OITC 線上課程 · Teams 錄影",
+  "date": "2026.11.27"
+}

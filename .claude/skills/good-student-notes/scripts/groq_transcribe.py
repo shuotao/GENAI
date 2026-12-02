@@ -89,8 +89,9 @@ def load_env(start_dir):
 
 
 def load_api_keys(start_dir):
-    """從 .env 讀取所有 GROQ_API_KEY* 變體並去重(保序)"""
-    keys = []
+    """讀取所有 GROQ_API_KEY* 變體並去重(保序)。
+    先讀行程環境變數(每次執行時臨時給 key、不落地),再讀 .env。"""
+    keys = [v for k, v in sorted(os.environ.items()) if k.startswith("GROQ_API_KEY")]
     current = Path(start_dir).resolve()
     for _ in range(10):
         env_path = current / ".env"
@@ -671,7 +672,7 @@ def main():
     env_path = load_env(os.path.dirname(os.path.abspath(input_file)))
     api_keys = load_api_keys(os.path.dirname(os.path.abspath(input_file)))
     if not api_keys:
-        print("ERROR: No GROQ_API_KEY* found in .env", file=sys.stderr)
+        print("ERROR: No GROQ_API_KEY* found (env var or .env)", file=sys.stderr)
         sys.exit(1)
 
     print(f"[groq] .env loaded from: {env_path}")

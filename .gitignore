@@ -129,3 +129,6 @@ scripts/publish/goodedunote/public/admin/*.local.js
 scripts/publish/goodedunote/public/*
 !scripts/publish/goodedunote/public/admin
 scripts/publish/goodedunote/.firebase/
+
+# goodedunote 線上版本檔案清單(由 Hosting API 重建 deploy 目錄時產生,隨部署過期)
+scripts/publish/goodedunote/_live_manifest.json
