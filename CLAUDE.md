@@ -146,7 +146,9 @@ marker 流程;`--force-api` 是唯一逃生口(session.py 在 engine=api 路徑�
 Antigravity 自己的 OAuth login,屬合法 CLI 授權通道;「腳本禁打 Gemini API」守門
 只擋 API key 通道。`describe_images.py` 以此通道做圖片理解,單引擎 + 熔斷
 (規則見 prompts/publish_qaqc.md § S4.5.11)。2026-10-22 起 `agy_zhtw.py` 也走此通道做
-英文場 Phase B 翻譯(EN→zh-TW,`gemini-3.8-flash-medium`;見 Gotcha #6「CLI 英文場閉環」)。
+英文場 Phase B 翻譯(EN→zh-TW,模型見 `config/models.json` `agy.translate_en_zhtw`;見 Gotcha #6「CLI 英文場閉環」)。
+**模型 id 一律以 `agy models` 實機清單為準**(格式 `<family>-<effort>`,如 `gemini-4-hydrogen-medium`);
+2026-12-02 agy 全面換 Gemini 4 後舊 id(`gemini-3.8-flash-medium`、`Gemini 3.5 Flash (Medium)`)已下架,寫死即壞 → 一律走 § 模型配置 SSoT。
 
 Web 為什麼保留 Gemini API key 欄位是 **刻意的普及策略**:Gemini key 取得門檻最低
 (Google AI Studio 一鍵免費發 key),不要因為 CLI 不需要就拿掉 Web 欄位。
@@ -157,7 +159,7 @@ Web 為什麼保留 Gemini API key 欄位是 **刻意的普及策略**:Gemini ke
 
 | Host | 影像可用? | 影像通道 |
 |------|-----------|---------|
-| **Web (studio)** | ✅ | 使用者自帶 Gemini key → `gemini-2.5-flash-image`(Step 4 圖文版,目前走確定性 CSS 疊加;banana 封面 best-effort) |
+| **Web (studio)** | ✅ | 使用者自帶 Gemini key → `gemini-nano-banana-2.1`(Step 4 圖文版,目前走確定性 CSS 疊加;banana 封面 best-effort) |
 | **Antigravity** | ✅ | 內建 Nano Banana Pro via MCP |
 | **Gemini CLI** | ✅(需裝 extension) | `gemini extensions install …/nanobanana`(`/edit` 吃輸入圖、自動存檔) |
 | **Claude Code / Copilot / 純 shell** | ❌ | 走 OAuth login token,無影像工具 |
@@ -275,6 +277,38 @@ CLI 與 Web 共用同一份資料來源:
 
 ---
 
+## 模型配置與子代理(2026-12-02 引入)
+
+**SSoT:`config/models.json`**(讀取器 `scripts/model_registry.py`,一律 **lazy** 讀:壞 config 不得拖垮 `--help`/中文場等無關路徑)。
+改模型只改這一處;Web `studio.js` 無法讀 repo 檔,其模型清單/費率需**手動同步**(檔內有註記)。實測依據:[`docs/model_evals.md`](./docs/model_evals.md)。
+
+| 用途 | 通道 | 目前值 | 依據 |
+|---|---|---|---|
+| 英文場 Phase B 翻譯 | agy | `gemini-4-hydrogen-medium`(第 3 次重試 → `gemini-4-neon-medium`) | eval 盲評第 1 |
+| 圖片理解 `describe_images.py` | agy | `gemini-4-hydrogen-medium` | 未實測,沿用 |
+| 外部 code review | agy | `gemini-4-neon-high`(卡住 → `gemini-4-carbon-high`) | 官方定位 |
+| API 通道文字(cron / Web) | Gemini API | `gemini-4-hydrogen` → `gemini-3.5-flash-lite`;付費選 `gemini-4-neon` | 免費層可用 |
+| API 影像 | Gemini API | `gemini-nano-banana-2.1` | 官方 media model |
+| Codex CLI | OAuth | 日常 `gpt-6.2-sol`/medium;審查 profile `review` = `gpt-6.2-astra`/high(`.codex/config.toml`) | 官方定位 |
+
+- **agy 模型 id = `<family>-<effort>`**(`agy models` 列出),effort 綁在 id 裡,不另傳。
+- **API 通道 thinking**:Gemini 4 用 `thinkingConfig.thinkingLevel`(格式化任務一律 `low`;flash-lite 用 `minimal`)。
+  thinking token 與輸出共用 `maxOutputTokens`,預設 `high` 會截斷長逐字稿 → 違反零省略。
+- **確定性守門不等於品質**:eval 證實 Sonnet 通過 1:1/比例守門仍會刪人名、加編者註。中文判斷型編輯交 Opus。
+
+**子代理(`.claude/agents/`,刻意只有 3 個,依「權限面」切而非依步驟切):**
+
+| 子代理 | 模型 / effort | 權限 | 平行規則 |
+|---|---|---|---|
+| `marker-worker` | opus / medium | 讀寫 | 同 session 內 marker **嚴格循序**(原則 9);**不同 session 最多 2 個並行**(原則 6 的例外上限) |
+| `publish-auditor` | haiku / low | 唯讀 | 可與任何工作並行 |
+| `cross-reviewer` | sonnet / low | 唯讀 + 外呼 agy/codex | 可與 publish-auditor 並行 |
+
+主對話(Claude Code)負責路由與最終驗證;**Fable** 只在模型/effort 校正時當 advisor(盲評 + 建議值),不常駐。
+外部審查流程:`cross-reviewer` 跑 Neon → 主對話逐條**驗證**再修(不盲信 findings)→ 重跑 eval/編譯 → commit + push。
+
+---
+
 ## Development & Build
 
 ### Web Development
@@ -342,8 +376,8 @@ Web 的差異化定位(未來):**圖像視角好學生筆記** —— 用影像�
 
 目前尚未實作,列為 **P3**;實作前 Web/CLI 的 Step 4 輸出應文字面一致。**重要:此功能只能在
 Web(使用者自帶 API key)+ Antigravity(IDE 可呼叫 Gemini 影像)驅動,CLI 因走 OAuth login token
-無法驅動影像 API(見原則 5 + Auth 雙軌表)**。影像引擎:主走 Gemini `gemini-2.5-flash-image`
-(banana pro),Web 另規劃 OpenAI/Codex image(gpt-image,使用者自帶 OpenAI key 才出現)選項。
+無法驅動影像 API(見原則 5 + Auth 雙軌表)**。影像引擎:主走 Gemini `gemini-nano-banana-2.1`
+(Nano Banana),Web 另規劃 OpenAI/Codex image(gpt-image,使用者自帶 OpenAI key 才出現)選項。
 
 ### 原則 7 — Step 5 出版層與 GENAI Web 端是兩個不同層級(2026-05 引入)
 
@@ -468,7 +502,7 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
 - 英文技術演講的系統性誤聽:**「Claude」常被聽成「Cloud / quad」**(→ Claude Code / Claude API / Claude Platform);可進英文場校正字典。
 - 能確定的對應就寫進字典/glossary 做**確定性替換**;名單不齊時**先問使用者要官方資料**,不要猜。
 
-#### Phase B:AI 校稿(強化量化校驗,Gemini 2.5 Flash 實作)
+#### Phase B:AI 校稿(強化量化校驗;API 通道 `gemini_api.text_chain`、英文場 agy 通道,見 § 模型配置與子代理)
 1. 補上標點符號(句號、逗號、問號、驚嘆號、頓號)
 2. 在語意斷裂處補上接續詞(然後、接著、也就是說、所以)
 3. 合併破碎斷行為完整段落
@@ -604,7 +638,7 @@ Whisper 的幻覺集中在**靜音/音樂/掌聲/休息/開場墊場**等非語�
    - **CLI 英文場閉環(2026-10-22 引入,human-out-of-loop)**:上一條的「已移除」當時只在 Web 生效,CLI 主線 `groq_transcribe.py` 仍寫死 `language=zh`(2026-10-22 一場英文 Teams 面試被逼成中英沙拉 + 「林鄭月娥/本集完」幻覺才發現)。現已修正並串成閉環,`session.py new <audio>` **不需任何參數**:
      1. `groq_transcribe.py` 預設 `auto`:第 1 段以中性 prompt 偵測語言;偵測為中文才改用繁中 prompt + `language=zh` 重轉第 1 段(中文主線品質不退化)。`session.py --lang {auto,zh,en}` 可覆寫。
      2. 英文 → Phase A 走 `scripts/lang/srt_clean_md.py --lang en` → `cleaned.raw.md`(原文、去時間軸)。
-     3. Phase B = `scripts/lang/en/agy_zhtw.py`:**agy headless(`agy -p`,OAuth 通道)+ `gemini-3.8-flash-medium`** 忠實翻譯 + 校稿成 zh-TW `cleaned.md`(即上一條「cleaned.md 翻譯例外」的 CLI 實作)。確定性外殼守門:`[Pnnn]` 區塊 1:1(E3)、每塊「CJK 字 / 英文詞 ≥ 0.9」防漏譯,不過即整批重譯(最多 3 次)後 exit 2;區塊內可依 § R2.1 再分段、段間可插 `##` 標題。失敗才寫 `.phase_b_pending.json` 交對話 agent。
+     3. Phase B = `scripts/lang/en/agy_zhtw.py`:**agy headless(`agy -p`,OAuth 通道)+ `config/models.json` `agy.translate_en_zhtw`** 忠實翻譯 + 校稿成 zh-TW `cleaned.md`(即上一條「cleaned.md 翻譯例外」的 CLI 實作)。確定性外殼守門:`[Pnnn]` 區塊 1:1(E3)、每塊「CJK 字 / 英文詞 ≥ 0.9」防漏譯,不過即整批重譯(最多 3 次)後 exit 2;區塊內可依 § R2.1 再分段、段間可插 `##` 標題。失敗才寫 `.phase_b_pending.json` 交對話 agent。
      4. 之後 Phase C/D 照常(原則 9)。
 
 7. **Windows:`python3` 是 WindowsApps 空殼(exit 9009)**
@@ -685,6 +719,10 @@ Web 使用者 git pull(或瀏覽器下次 reload)
 | Groq 轉錄腳本 | `/.claude/skills/good-student-notes/scripts/groq_transcribe.py` |
 | Pipeline 統籌器 | `/scripts/session.py` |
 | Gemini Phase B | `/scripts/qaqc_phase_b.py` |
+| **模型配置 SSoT** | `/config/models.json` + `/scripts/model_registry.py`(lazy 讀取) |
+| 模型 eval | `/scripts/evals/model_eval.py` → 紀錄 `/docs/model_evals.md` |
+| Claude Code 子代理 | `/.claude/agents/{marker-worker,publish-auditor,cross-reviewer}.md` |
+| Codex 專案設定 | `/.codex/config.toml`(入口 `AGENTS.md` → 本檔) |
 | 多語系腳本 | `/scripts/lang/` |
 | 英文轉錄(Groq, language=en) | `/scripts/lang/en/groq_transcribe_en.py` |
 | 結構保留型翻譯(EN→zh-TW;原則 2) | `/scripts/lang/en/srt_zhtw.py`(prep/assemble + 時間軸 byte 驗證) |

@@ -9,7 +9,7 @@ SSoT: prompts/publish_qaqc.md § S4.5.11。CLAUDE.md 原則 5/6/9 對齊:
 
 用法:
     python3 scripts/describe_images.py --session sessions/<slug> \
-        [--model "Gemini 3.5 Flash (Medium)"] [--limit N] [--max-consecutive-fails N]
+        [--model <config/models.json agy.vision_describe>] [--limit N] [--max-consecutive-fails N]
 
 產物: sessions/<slug>/image_notes.json(list[dict],schema 見 § S4.5.11)
 完成: 全部 described → 刪 .images_pending.json、metadata.json 記 images stats。
@@ -18,12 +18,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-DEFAULT_MODEL = "Gemini 3.5 Flash (Medium)"  # antigravity models 實機清單確認(2026-07-05)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from model_registry import model as _model  # noqa: E402
+
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG")
 CALL_TIMEOUT_S = 480  # 照片型(非投影片)+ 完整 schema prompt 實測需 >240s 餘裕
 
@@ -136,7 +139,7 @@ def normalized_copy(img_path: Path, session_dir: Path) -> Path:
 def call_antigravity(img_path: Path, session_dir: Path, model: str) -> str:
     prompt = PROMPT_TEMPLATE.format(img_path=img_path)
     r = subprocess.run(
-        ["antigravity", "-p", prompt, "--add-dir", str(session_dir),
+        [shutil.which("agy") or shutil.which("antigravity") or "agy", "-p", prompt, "--add-dir", str(session_dir),
          "--model", model, "--dangerously-skip-permissions"],
         capture_output=True, text=True, timeout=CALL_TIMEOUT_S)
     if r.returncode != 0:
@@ -222,7 +225,7 @@ def write_images_readme(session_dir: Path, notes: list[dict]) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(description="圖片理解 orchestrator(§ S4.5.11)")
     ap.add_argument("--session", required=True)
-    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--model", default=None, help="預設 config/models.json agy.vision_describe(id 以 `agy models` 為準)")
     ap.add_argument("--limit", type=int, default=0, help="只處理前 N 張(smoke/測試用)")
     ap.add_argument("--max-consecutive-fails", type=int, default=3,
                     help="連續失敗達此數即中止整批(原則 9,別在死路裡空轉;預設 3)")
@@ -242,6 +245,7 @@ def main() -> int:
         print(f"[images] 描述伴讀已重產 → {out}({len(notes)} 節)")
         return 0
 
+    a.model = a.model or _model("agy.vision_describe")  # lazy:--readme-only 不需 config
     img_dir = sdir / "images"
     scan_dir = img_dir if img_dir.is_dir() else sdir
     images = sorted(p for p in scan_dir.iterdir()

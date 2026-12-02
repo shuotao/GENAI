@@ -12,15 +12,19 @@ let imageNotesPngs = []; // Step 4 圖文版:[{dataUrl, base64, identity, index}
 
 // ── Gemini Token Tracking State ──
 let sessionTokens = {
-    'gemini-2.5-flash': { input: 0, output: 0 },
-    'gemini-2.5-pro': { input: 0, output: 0 },
-    'gemini-2.5-flash-image': { input: 0, output: 0 }
+    'gemini-4-hydrogen': { input: 0, output: 0 },
+    'gemini-3.5-flash-lite': { input: 0, output: 0 },
+    'gemini-4-neon': { input: 0, output: 0 },
+    'gemini-nano-banana-2.1': { input: 0, output: 0 }
 };
 
 const GEMINI_RATES = {
-    'gemini-2.5-flash': { input: 0.075 / 1000000, output: 0.30 / 1000000 },
-    'gemini-2.5-pro': { input: 1.25 / 1000000, output: 5.00 / 1000000 },
-    'gemini-2.5-flash-image': { input: 0.075 / 1000000, output: 0.30 / 1000000 }
+    // 官方 Choosing a model(2026-12):$/1M tokens。影像模型未列入文字費率表 → 不估算(0)。
+    // SSoT: config/models.json(gemini_api.*);改模型時兩處同步。
+    'gemini-4-hydrogen': { input: 1.50 / 1000000, output: 7.50 / 1000000 },
+    'gemini-3.5-flash-lite': { input: 0.30 / 1000000, output: 2.50 / 1000000 },
+    'gemini-4-neon': { input: 3.00 / 1000000, output: 15.00 / 1000000 },
+    'gemini-nano-banana-2.1': { input: 0, output: 0 }
 };
 
 function recordGeminiTokens(model, inputTokens, outputTokens) {
@@ -47,16 +51,17 @@ function updateStatusBar() {
         }
     }
     
-    const activeModel = ($('gemini-model') ? $('gemini-model').value : 'gemini-2.5-flash');
+    const activeModel = ($('gemini-model') ? $('gemini-model').value : 'gemini-4-hydrogen');
     if ($('active-model-text')) {
         $('active-model-text').textContent = `Model: ${activeModel}`;
     }
     
     // Model limits and rates description
     const MODEL_LIMITS = {
-        'gemini-2.5-flash': '免費限額: 15 RPM / 1M TPM / 1500 RPD | 費率: $0.075/1M in, $0.30/1M out',
-        'gemini-2.5-pro': '免費限額: 2 RPM / 32K TPM / 50 RPD | 費率: $1.25/1M in, $5.00/1M out',
-        'gemini-2.5-flash-image': '免費限額: 15 RPM / 1M TPM / 1500 RPD | 費率: $0.075/1M in, $0.30/1M out'
+        'gemini-4-hydrogen': '免費層 + 付費層 | 費率: $1.50/1M in, $7.50/1M out',
+        'gemini-3.5-flash-lite': '免費層 + 付費層 | 費率: $0.30/1M in, $2.50/1M out',
+        'gemini-4-neon': '僅付費層 | 費率: $3.00/1M in, $15.00/1M out',
+        'gemini-nano-banana-2.1': '影像模型 | 費率見官方 Pricing'
     };
     if ($('model-limit-text')) {
         $('model-limit-text').textContent = MODEL_LIMITS[activeModel] || '限額: 15 RPM / 1M TPM / 1500 RPD';
@@ -68,7 +73,7 @@ function updateStatusBar() {
     let totalOutput = 0;
     for (const m in sessionTokens) {
         const usage = sessionTokens[m];
-        const rate = GEMINI_RATES[m] || GEMINI_RATES['gemini-2.5-flash'];
+        const rate = GEMINI_RATES[m] || GEMINI_RATES['gemini-4-hydrogen'];
         totalInput += usage.input;
         totalOutput += usage.output;
         totalCost += usage.input * rate.input + usage.output * rate.output;
@@ -80,7 +85,7 @@ function updateStatusBar() {
     }
     
     // Projections
-    const rates = GEMINI_RATES[activeModel] || GEMINI_RATES['gemini-2.5-flash'];
+    const rates = GEMINI_RATES[activeModel] || GEMINI_RATES['gemini-4-hydrogen'];
     
     function getProjHTML(hours) {
         const baseChars = hours * 60 * 200;
@@ -317,7 +322,7 @@ async function downloadSessionZip(sessionSlug) {
             notes_md: notesMd ? `notes_${identity || 'notes'}.md` : null,
             transcript_cleaned_srt: null,
             image_notes: imageNotesPngs.length
-                ? { engine: 'gemini-2.5-flash-image', identity: identity || 'notes', pages: imageNotesPngs.length, dir: 'images/' }
+                ? { engine: 'gemini-nano-banana-2.1', identity: identity || 'notes', pages: imageNotesPngs.length, dir: 'images/' }
                 : null,
         },
     };
@@ -635,15 +640,18 @@ function getGeminiKey() {
     return ($('gemini-key-2').value || '').trim();
 }
 
+function thinkingLevelFor(model) {
+    return model.includes('flash-lite') ? 'minimal' : 'low';
+}
+
 async function callGemini(prompt, apiKey, model) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
     const generationConfig = { temperature: 0.2, maxOutputTokens: 65536 };
-    // 校稿/補充/筆記都是格式化任務,不需要思考。Gemini 2.5 thinking token 與輸出
-    // 共用 maxOutputTokens,長逐字稿時 thinking 會吃掉額度導致正文被截斷 → 違反零省略。
-    // flash 支援 thinkingBudget:0 完全關閉;pro 不可設 0,故僅對 flash 套用。
-    if (model.includes('flash')) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    }
+    // 校稿/補充/筆記都是格式化任務,思考越少越好:thinking token 與輸出共用
+    // maxOutputTokens,長逐字稿時 thinking 會吃掉額度導致正文被截斷 → 違反零省略。
+    // Gemini 4 以 thinkingLevel 控制(最低 low;Neon/Hydrogen 預設 high 會燒額度);
+    // flash-lite 支援 minimal。
+    generationConfig.thinkingConfig = { thinkingLevel: thinkingLevelFor(model) };
     const resp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -676,9 +684,9 @@ async function callGemini(prompt, apiKey, model) {
 
 async function callGeminiWithRetry(prompt, apiKey, stepN, preferredModel) {
     const models = [
-        preferredModel || 'gemini-2.5-flash',
-        'gemini-2.5-flash',
-        'gemini-2.5-pro',
+        preferredModel || 'gemini-4-hydrogen',
+        'gemini-4-hydrogen',
+        'gemini-3.5-flash-lite',
     ].filter((v, i, a) => a.indexOf(v) === i);
 
     for (const model of models) {
@@ -900,7 +908,7 @@ async function runPhaseB(rawText, apiKey, stepN) {
         : '';
 
     const srcSegs = rawText.split('\n').filter(l => l.trim()).length;
-    const model = $('gemini-model') ? $('gemini-model').value : 'gemini-2.5-flash';
+    const model = $('gemini-model') ? $('gemini-model').value : 'gemini-4-hydrogen';
 
     let prompt;
     if (translate) {
@@ -1180,9 +1188,9 @@ async function captureA4Page(host, index, A4W, A4H) {
     return { dataUrl, base64: dataUrl.split(',')[1] };
 }
 
-// 註解規劃器:免費文字模型(gemini-2.5-flash)只決定「要標什麼」,回嚴格 JSON。不打付費影像 API。
+// 註解規劃器:免費文字模型(gemini-3.5-flash-lite)只決定「要標什麼」,回嚴格 JSON。不打付費影像 API。
 async function getPageAnnotations(pageText, identity, apiKey) {
-    const model = 'gemini-2.5-flash';
+    const model = 'gemini-3.5-flash-lite';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
     const prompt = `你是「好學生筆記」的批註規劃器。針對以下這一頁課程內容,以「${identity}」的視角,決定要在頁面上加哪些手寫批註。
 只輸出 JSON(不要任何其他文字),結構:
@@ -1204,7 +1212,7 @@ ${(pageText || '').slice(0, 4000)}`;
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.4, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: 'application/json' },
+            generationConfig: { temperature: 0.4, maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: thinkingLevelFor(model) }, responseMimeType: 'application/json' },
         }),
     });
     if (!resp.ok) {
@@ -1310,9 +1318,9 @@ ${(pageText || '').slice(0, 4000)}
 輸出:一張在原頁面上疊好手寫註解的圖片。`;
 }
 
-// 呼叫 gemini-2.5-flash-image(banana):輸入底圖 + prompt → 回傳疊註解後的影像 base64。
+// 呼叫 gemini-nano-banana-2.1(banana):輸入底圖 + prompt → 回傳疊註解後的影像 base64。
 async function callGeminiImage(promptText, baseImageBase64, apiKey) {
-    const model = 'gemini-2.5-flash-image';
+    const model = 'gemini-nano-banana-2.1';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
     const resp = await fetch(url, {
         method: 'POST',
@@ -1328,7 +1336,7 @@ async function callGeminiImage(promptText, baseImageBase64, apiKey) {
     if (!resp.ok) {
         const errText = await resp.text();
         if (resp.status === 429) {
-            throw new Error('Gemini image 429:此 API key 沒有 gemini-2.5-flash-image(影像/付費模型)的額度。'
+            throw new Error('Gemini image 429:此 API key 沒有 gemini-nano-banana-2.1(影像/付費模型)的額度。'
                 + '影像生成是付費模型(約 $0.039/張),免費方案通常無額度 → 需在 Google AI Studio/Cloud 為該專案啟用計費,'
                 + '或改用已啟用計費的 key。(文字模型免費可用,影像模型不行,是兩種額度)');
         }

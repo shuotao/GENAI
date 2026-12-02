@@ -48,7 +48,9 @@ import urllib.error
 from pathlib import Path
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-DEFAULT_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from model_registry import model as _model, thinking_level as _thinking_level  # noqa: E402
+
 MAX_OUTPUT_TOKENS = 65536
 
 # SSoT for rules: see prompts/qaqc_core_rules.md
@@ -99,7 +101,8 @@ def call_gemini(prompt: str, api_key: str, model: str,
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": temperature,
-                             "maxOutputTokens": MAX_OUTPUT_TOKENS},
+                             "maxOutputTokens": MAX_OUTPUT_TOKENS,
+                             "thinkingConfig": {"thinkingLevel": _thinking_level(model)}},
     }).encode("utf-8")
     req = urllib.request.Request(
         url, data=body, headers={"Content-Type": "application/json"}, method="POST",
@@ -113,7 +116,7 @@ def call_gemini(prompt: str, api_key: str, model: str,
 def call_gemini_with_retry(prompt: str, api_key: str,
                            preferred_model: str | None = None) -> str:
     models = [preferred_model] if preferred_model else []
-    for m in DEFAULT_MODELS:
+    for m in list(_model("gemini_api.text_chain")):  # SSoT: config/models.json(lazy)
         if m not in models:
             models.append(m)
 
@@ -426,7 +429,7 @@ def main():
     ap.add_argument("--keywords", help="Comma/newline separated term list (enhance mode). "
                                         "Omit to let LLM auto-detect.")
     ap.add_argument("--identity", help="Required for --mode notes. 立場(e.g. 建築師)")
-    ap.add_argument("--model", help="Preferred Gemini model, e.g. gemini-2.5-flash")
+    ap.add_argument("--model", help="Preferred Gemini model, e.g. gemini-4-hydrogen")
     ap.add_argument("--force-api", action="store_true",
                     help="在偵測到 CLI host 信號($CLAUDECODE 等)時仍強制打 Gemini API"
                          "(原則 5 守門的逃生口,雙重消費自負)")

@@ -1,0 +1,54 @@
+{
+  "_doc": "模型配置 SSoT(2026-12-02)。腳本透過 scripts/model_registry.py 讀取;改模型只改這裡。實測依據見 docs/model_evals.md(2026-12-02 eval + Fable advisor 校正)。agy 模型 id 以 `agy models` 為準(<family>-<effort> 合一字串)。",
+  "version": "2026-12-02.1",
+  "agy": {
+    "translate_en_zhtw": "gemini-4-hydrogen-medium",
+    "translate_fallback": "gemini-4-neon-medium",
+    "vision_describe": "gemini-4-hydrogen-medium",
+    "code_review": "gemini-4-neon-high",
+    "code_review_escalate": "gemini-4-carbon-high"
+  },
+  "gemini_api": {
+    "_doc": "純 shell/cron(engine=api)與 Web studio 的 API key 通道。Hydrogen / Flash-Lite 免費層可用;Neon/Carbon 需付費層。",
+    "text_chain": [
+      "gemini-4-hydrogen",
+      "gemini-3.5-flash-lite"
+    ],
+    "text_paid_quality": "gemini-4-neon",
+    "image": "gemini-nano-banana-2.1"
+  },
+  "codex": {
+    "default": {
+      "model": "gpt-6.2-sol",
+      "effort": "medium"
+    },
+    "review": {
+      "model": "gpt-6.2-astra",
+      "effort": "high"
+    }
+  },
+  "claude": {
+    "_doc": "Claude Code 主對話 + .claude/agents/*.md 子代理;值由 eval + Fable advisor 校正。",
+    "main": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "advisor": {
+      "model": "fable"
+    },
+    "subagents": {
+      "marker-worker": {
+        "model": "opus",
+        "effort": "medium"
+      },
+      "publish-auditor": {
+        "model": "haiku",
+        "effort": "low"
+      },
+      "cross-reviewer": {
+        "model": "sonnet",
+        "effort": "low"
+      }
+    }
+  }
+}

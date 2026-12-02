@@ -36,6 +36,8 @@ import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from model_registry import model as registry_model  # noqa: E402  SSoT: config/models.json
 SESSIONS_DIR = PROJECT_ROOT / "sessions"
 GROQ_SCRIPT = PROJECT_ROOT / ".claude/skills/good-student-notes/scripts/groq_transcribe.py"
 QAQC_SCRIPT = PROJECT_ROOT / "SRT/qaqc_srt.py"
@@ -278,6 +280,7 @@ def new_session(args):
     if do_phase_b and lang != "zh":
         # 英文場:Phase B = 忠實翻譯 zh-TW + 校稿,走 agy headless(OAuth 通道,任何 host 皆可)。
         # 零省略以段落 1:1(E3)驗,工具內建;失敗才交對話 agent。
+        args.translate_model = args.translate_model or registry_model("agy.translate_en_zhtw")
         try:
             run([PY, str(AGY_ZHTW_SCRIPT), str(cleaned_raw_md), str(cleaned_md),
                  "--context", str(ctx_path), "--model", args.translate_model])
@@ -693,7 +696,7 @@ def new_session(args):
     (sdir / "metadata.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"\n[session] ✅ complete: {sdir}")
+    print(f"\n[session] [OK] complete: {sdir}")
     if phase_b_stats:
         print(f"  Phase B ratio_chinese = {phase_b_stats.get('ratio_chinese', 'N/A')}")
     if enhanced_md:
@@ -762,7 +765,7 @@ def main():
     new.add_argument("--lang", choices=["auto", "zh", "en"], default="auto",
                      help="音檔語言(預設 auto:Whisper 自動偵測 + 逐字稿 CJK 比例判斷)。"
                           "en → 原文轉錄、srt_clean_md 清理,Phase B 以 agy headless 翻成 zh-TW")
-    new.add_argument("--translate-model", default="gemini-3.8-flash-medium",
+    new.add_argument("--translate-model", default=None,
                      help="英文場 Phase B 翻譯用的 agy 模型(`agy models` 可列)")
     new.add_argument("--dry-run", action="store_true",
                      help="Just print engine routing decision and exit (no Groq/no API)")

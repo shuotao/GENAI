@@ -15,7 +15,9 @@ import ssl
 from pathlib import Path
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-DEFAULT_MODELS = ["gemini-flash-latest", "gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-pro"]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # scripts/
+from model_registry import model as _model, thinking_level as _thinking_level  # noqa: E402
+
 MAX_OUTPUT_TOKENS = 65536
 
 def load_env(start: Path) -> None:
@@ -35,7 +37,9 @@ def call_gemini(prompt: str, api_key: str, model: str, temperature: float = 0.2)
     url = GEMINI_URL.format(model=model, key=api_key)
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": temperature, "maxOutputTokens": MAX_OUTPUT_TOKENS},
+        "generationConfig": {"temperature": temperature,
+                             "maxOutputTokens": MAX_OUTPUT_TOKENS,
+                             "thinkingConfig": {"thinkingLevel": _thinking_level(model)}},
     }).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     
@@ -47,7 +51,7 @@ def call_gemini(prompt: str, api_key: str, model: str, temperature: float = 0.2)
 
 def call_gemini_with_retry(prompt: str, api_key: str, preferred_model: str | None = None) -> str:
     models = [preferred_model] if preferred_model else []
-    for m in DEFAULT_MODELS:
+    for m in list(_model("gemini_api.text_chain")):  # SSoT: config/models.json(lazy)
         if m not in models:
             models.append(m)
     last_err: Exception | None = None

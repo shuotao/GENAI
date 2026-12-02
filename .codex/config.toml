@@ -1,0 +1,8 @@
+# Codex CLI 專案層設定(SSoT: config/models.json 的 codex.*;改模型兩處同步)
+# 規範入口:AGENTS.md → CLAUDE.md
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+
+[profiles.review]
+model = "gpt-6.2-astra"
+model_reasoning_effort = "high"

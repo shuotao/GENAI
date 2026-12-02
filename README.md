@@ -219,6 +219,8 @@ GitHub Pages 部署版:`https://shuotao.github.io/GENAI/web/studio.html`
 - **`compress_images.py`**: 出版前圖片壓縮 + EXIF 轉正
 - **`image_notes_session.py`** + **`md_to_a4_png.py`**: 好學生筆記**圖像版**兩階段工具(`/note` 生 A4 底稿 → `/好學生筆記` 逐頁生圖;僅 Web/Antigravity/Gemini CLI 可驅動)
 - **`lang/`**: 多語系轉錄/清理腳本(目前有 `it/` 義大利文、`en/` 英文、`ja/` 日文)
+- **`model_registry.py`** + **`/config/models.json`**: 模型配置 SSoT(agy / Gemini API / Codex / Claude 子代理);改模型只改 json。依據與 eval 見 `docs/model_evals.md`、規範見 CLAUDE.md § 模型配置與子代理
+- **`evals/model_eval.py`**: agy 模型 × effort 實測(英文場翻譯任務;確定性指標 + 輸出供盲評)
 
 ### 5. `/dict` - 共用詞典(2026-04 新增)
 CLI 與 Web 使用同一份字典:
