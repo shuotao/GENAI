@@ -33,6 +33,7 @@ HASH_THRESHOLD = 6   # 64-bit dHash Hamming 距離;≤6 = 影像近似(含輕微
 DESC_FLOOR = 0.5     # 描述 Jaccard ≥ 0.5 才確認為同內容(擋同版型不同內容的誤判)
 MAX_DUP_GAP = 4      # deck_page 間距 ≤ 此值才算「連拍幀重複」自動移除;超過 = 講者回頭
                      # 放同一張(非連續重複)→ 兩張都留、列複核(§ S4.5.12,2026-07-09)
+MAX_DUP_SEC = 90     # 影片截圖(有 t_sec)兩幀相距 >90s 不視為重複(extract_frames 來源)
 
 
 def dhash(img_path: Path) -> int:
@@ -85,7 +86,13 @@ def find_groups(notes: list[dict], sdir: Path, threshold: int, desc_floor: float
             if hamming(items[i][1], items[j][1]) <= threshold:
                 sim = desc_jaccard(items[i][0], items[j][0])
                 dp_i, dp_j = items[i][0].get("deck_page"), items[j][0].get("deck_page")
-                gap = abs(dp_i - dp_j) if (dp_i is not None and dp_j is not None) else 0
+                gap = abs(int(dp_i) - int(dp_j)) if (dp_i is not None and dp_j is not None) else 0
+                # 影片截圖(有 t_sec):軟體操作錄影版型固定,dHash/描述常常相近,
+                # 只有「時間上相鄰」才可能是同一畫面;遠距一律不併(防 union-find 跨步驟串接)。
+                # 2026-12-02 Day2 給排水:無此閘時 51 張誤併 24 張,1h42m 被併進 55m。
+                t_i, t_j = items[i][0].get("t_sec"), items[j][0].get("t_sec")
+                if t_i is not None and t_j is not None and abs(float(t_i) - float(t_j)) > MAX_DUP_SEC:
+                    gap = max_gap + 1
                 if sim >= desc_floor and gap <= max_gap:
                     parent[find(i)] = find(j)               # 近距連拍幀 → 真重複,移除
                 elif sim >= desc_floor and gap > max_gap:

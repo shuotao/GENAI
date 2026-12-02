@@ -720,6 +720,7 @@ Web 使用者 git pull(或瀏覽器下次 reload)
 | Pipeline 統籌器 | `/scripts/session.py` |
 | Gemini Phase B | `/scripts/qaqc_phase_b.py` |
 | **模型配置 SSoT** | `/config/models.json` + `/scripts/model_registry.py`(lazy 讀取) |
+| 影片截圖插圖(時間對位) | `/scripts/extract_frames.py` → `/scripts/para_times.py` → `/scripts/anchors_by_time.py` → `insert_images.py --apply`(影片幀 dedupe 有 90 秒時間閘) |
 | 模型 eval | `/scripts/evals/model_eval.py` → 紀錄 `/docs/model_evals.md` |
 | Claude Code 子代理 | `/.claude/agents/{marker-worker,publish-auditor,cross-reviewer}.md` |
 | Codex 專案設定 | `/.codex/config.toml`(入口 `AGENTS.md` → 本檔) |

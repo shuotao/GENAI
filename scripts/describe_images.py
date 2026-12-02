@@ -141,7 +141,8 @@ def call_antigravity(img_path: Path, session_dir: Path, model: str) -> str:
     r = subprocess.run(
         [shutil.which("agy") or shutil.which("antigravity") or "agy", "-p", prompt, "--add-dir", str(session_dir),
          "--model", model, "--dangerously-skip-permissions"],
-        capture_output=True, text=True, timeout=CALL_TIMEOUT_S)
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=CALL_TIMEOUT_S)
     if r.returncode != 0:
         raise RuntimeError(f"antigravity rc={r.returncode}: {r.stderr[:200]}")
     return r.stdout
@@ -298,6 +299,13 @@ def main() -> int:
                             "needs_review": deck_page is None,  # 無頁碼(場地照等)天生模糊 → 人工複核
                             "anchor": (existing or {}).get("anchor"),
                             "engine": engine_tag, "status": "described"}
+            if existing and existing.get("source") == "video_frame":
+                # 影片抽幀(extract_frames.py):保留時間欄位;deck_page 用幀序(時間序)而非
+                # 圖中文字頁碼,依時間插圖(anchors_by_time.py)與 dedupe 連拍判斷才一致
+                for k in ("t_sec", "grab_sec", "scene_score", "source", "deck_page"):
+                    if k in existing:
+                        by_file[rel][k] = existing[k]
+                by_file[rel]["needs_review"] = False
             done += 1
             print(f"  ✓ {time.time()-t0:.0f}s | caption: {d['caption']}")
         # 逐張落盤(可續跑)
