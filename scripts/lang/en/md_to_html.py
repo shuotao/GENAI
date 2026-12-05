@@ -64,6 +64,7 @@ body { background:#fdfbf7; color:#2d2a26; font-family:'Noto Serif TC',serif; lin
 .prose h2 { color:#b34a2f; margin-top:2.5rem; border-left:5px solid #e0a892; padding-left:1rem; font-weight:700; }
 .prose h3 { color:#c2683f; margin-top:2.25rem; font-weight:600; }
 .prose p { margin-bottom:1.4rem; text-align:justify; }
+.kc-meta { color:#8a8178; font-size:.95rem; }
 .dropcap::first-letter { float:left; font-size:3.4rem; line-height:1; padding-right:.5rem; font-weight:700; color:#b34a2f; }
 .chip { background:#b34a2f; color:#fff; font-variant-numeric:tabular-nums; }
 .card { transition:.18s; }
@@ -359,6 +360,13 @@ def render_blocks(lines_iter, first_in_sec_start=True):
             else:
                 cells = "".join(f'<img src="{src}" alt="{esc(alt)}" loading="lazy">' for alt, src in imgs)
                 blocks.append(f'      <div class="kc-row">{cells}</div>')
+            continue
+        # 整行單星號斜體(場次副標 `*Stanford … · 日期｜講者*`)→ <em>,不吃 dropcap、不消耗 first_in
+        # (2026-12-05:先前渲染成字面 * 且被 dropcap 放大成「*S」;只處理整行,行內單 * 不動)
+        m_meta = re.fullmatch(r"\*([^*\n]+)\*", s.strip())
+        if m_meta:
+            blocks.append(f'      <p class="kc-meta"><em>{inline_md(esc(m_meta.group(1).strip()))}</em></p>')
+            para_chars += len(re.sub(r"\s", "", m_meta.group(1)))
             continue
         # 若段落以 **bold** 開頭(speaker label,例如 Q&A 的 **Q(主持人)**:...),
         # 跳過 dropcap — 否則 ::first-letter 會把 * 也吃進去,放大成怪相

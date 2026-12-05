@@ -33,7 +33,8 @@ from pathlib import Path
 # ── 常數(SSoT: prompts/publish_qaqc.md § S4.5.14) ──────────────────────
 ALLOWED_EXTRA = {"觀眾", "現場提問", "主持人", "全場", "Discord"}
 
-LABEL_RE = re.compile(r"^([^\s：]{1,12})：")
+# 2026-12-05:允許西方姓名中間的半形空格(「Andrew Ng：」「Diyi Yang：」),最多再接兩個拉丁字
+LABEL_RE = re.compile(r"^([^\s：]{1,12}(?: [A-Za-z][A-Za-z.\-]*){0,2})：")
 HEADING_RE = re.compile(r"^#{1,6}\s")
 IMAGE_RE = re.compile(r"^!\[")
 
@@ -73,6 +74,9 @@ def prose_paragraphs(text: str) -> list[tuple[int, str]]:
         if in_editorial:
             continue
         if IMAGE_RE.match(stripped):
+            continue
+        # 整行斜體的場次副標(`*Stanford … · 日期｜講者*`)是 metadata,不是對談
+        if re.fullmatch(r"\*[^*\n]+\*", stripped):
             continue
         out.append((idx, block))
         idx += 1

@@ -1,7 +1,7 @@
 {
   "slug": "cs329z",
   "title": "CS 329Z: Engineering AI Agents",
-  "subtitle": "Stanford / Fall 2026｜第 1–4 週",
+  "subtitle": "Stanford / Fall 2026｜第 1–4、8 週",
   "shelf": "reading",
   "state": "A",
   "recommended_mode": "multipage",
@@ -12,7 +12,8 @@
     "sessions/2026-11-22_stanford-cs329z-lec4",
     "sessions/2026-11-22_stanford-cs329z-lec5",
     "sessions/2026-11-22_stanford-cs329z-lec6",
-    "sessions/2026-11-22_stanford-cs329z-lec7"
+    "sessions/2026-11-22_stanford-cs329z-lec7",
+    "sessions/2026-12-05_stanford-cs329z-lec8"
   ],
   "speakers": [
     {
@@ -56,6 +57,12 @@
       "name": "Michael Ryan",
       "full": "Michael Ryan · Stanford 電腦科學博士生（CS329Z 授課教師）",
       "talk": "Memory & Multi-Agent Systems｜Agent Memory Architectures：MemGPT 與記憶類型"
+    },
+    {
+      "category": "第 8 週（一）",
+      "name": "Andrew Ng × Diyi Yang",
+      "full": "Andrew Ng（吳恩達）· DeepLearning.AI 創辦人、Coursera 共同創辦人、Stanford 電腦科學兼任教授｜主持：Diyi Yang",
+      "talk": "Fireside Chat｜Andrew Ng on Building AI Agents：吳恩達談打造 AI 代理（爐邊對談）"
     }
   ],
   "venue": "Stanford Online · 課堂錄影",
