@@ -5,7 +5,9 @@
 qaqc_core_rules.md § R2.1 多講者專則 / § R8.2。
 
 三檢:
-  D1 歸屬覆蓋(硬)— cleaned.md 每個 prose 段落開頭是否有合法的 `名字：` 標籤。
+  D1 歸屬覆蓋(硬)— 換人才標名(2026-12-06):每個發言輪次的第一段要有合法的 `名字：`,
+     同一人連續的後續段落不重複標名(沿用上一位講者);每個 `#` 標題後的第一段必標。
+     重複標名(與上一段同講者、非章首)= D1e 失敗;`--dedupe-labels` 機械移除。
   D2 順序 + 筆記覆蓋(硬)— reference_notes.md 逐條抽罕見 anchor 定位到 cleaned.md
      段落,比對覆蓋率與 LIS 順序率。
   D3 跨講者混併(警告)— note 講者與其落點段歸屬講者不一致的比例。
@@ -57,11 +59,29 @@ def normalize(s: str) -> str:
 
 
 # ── prose 段落解析(D1 與 D2 共用;cleaned.md 或 publish.md 章節文字皆可餵) ──
+def _is_meta_block(stripped: str) -> bool:
+    """整塊只由斜體副標行/圖片行組成(例:場次副標下緊接代表照)= metadata,不是對談。"""
+    lines = [l.strip() for l in stripped.split("\n") if l.strip()]
+    return bool(lines) and all(
+        IMAGE_RE.match(l) or re.fullmatch(r"\*[^*\n]+\*", l) for l in lines)
+
+
 def prose_paragraphs(text: str) -> list[tuple[int, str]]:
     """回 [(idx, block_text), ...],排除標題行、圖片行、空段;idx = 檔案順序。"""
+    return [(i, b) for i, b, _ in prose_blocks(text)]
+
+
+def section_starts(text: str) -> set[int]:
+    """每個標題後(與檔首)第一個 prose 段的 idx — 這些段落必須標名。"""
+    return {i for i, _, start in prose_blocks(text) if start}
+
+
+def prose_blocks(text: str) -> list[tuple[int, str, bool]]:
+    """回 [(idx, block_text, is_section_start), ...]。"""
     blocks = re.split(r"\n\s*\n", text)
     out = []
     idx = 0
+    new_section = True
     in_editorial = False  # 編註/延伸參考/附錄 = 編輯性附錄,非講者對談,排除於 D1/D2
     for raw in blocks:
         block = raw.strip("\n")
@@ -70,48 +90,72 @@ def prose_paragraphs(text: str) -> list[tuple[int, str]]:
             continue
         if HEADING_RE.match(stripped):
             in_editorial = bool(re.search(r"延伸參考|編註|附錄", stripped))
+            new_section = True
             continue
         if in_editorial:
             continue
         if IMAGE_RE.match(stripped):
             continue
         # 整行斜體的場次副標(`*Stanford … · 日期｜講者*`)是 metadata,不是對談
-        if re.fullmatch(r"\*[^*\n]+\*", stripped):
+        if _is_meta_block(stripped):
             continue
-        out.append((idx, block))
+        out.append((idx, block, new_section))
+        new_section = False
         idx += 1
     return out
 
 
-def _compute_d1(paragraphs: list[tuple[int, str]], roster: set[str]) -> dict:
+def _compute_d1(paragraphs: list[tuple[int, str]], roster: set[str],
+                starts: set[int] | None = None) -> dict:
+    """換人才標名:未標名段沿用上一位講者;章首(starts)未標 = unlabeled;
+    與上一段同講者又標名(非章首)= redundant。"""
+    if starts is None:
+        starts = {paragraphs[0][0]} if paragraphs else set()
     unlabeled: list[int] = []
+    redundant: list[int] = []
+    colon_leads: list[int] = []
     unknown_labels: list[str] = []
     turns_per_speaker: dict[str, int] = defaultdict(int)
     para_speaker: dict[int, str] = {}
+    current: str | None = None
 
     for idx, block in paragraphs:
+        if idx in starts:
+            current = None
         m = LABEL_RE.match(block.strip())
         if not m:
-            unlabeled.append(idx)
+            if current is None:
+                unlabeled.append(idx)
+            else:
+                para_speaker[idx] = current
             continue
         label = m.group(1)
-        if label in roster:
-            turns_per_speaker[label] += 1
-            para_speaker[idx] = label
-        elif label in ALLOWED_EXTRA:
-            para_speaker[idx] = label
-        else:
+        if label not in roster and label not in ALLOWED_EXTRA:
+            if current is not None:
+                # 續段以「舉例來說：」這類預告語+冒號開頭(Phase C § R7.2),不是標名
+                colon_leads.append(idx)
+                para_speaker[idx] = current
+                continue
             unknown_labels.append(label)
+            continue
+        if label == current:
+            redundant.append(idx)
+        else:
+            if label in roster:
+                turns_per_speaker[label] += 1
+        para_speaker[idx] = label
+        current = label
 
     prose_total = len(paragraphs)
-    labeled = prose_total - len(unlabeled)
+    labeled = len(para_speaker)  # 已歸屬(含沿用)的段數
     coverage = (labeled / prose_total) if prose_total else 0.0
 
     d1a = len(unlabeled) == 0
     d1b = len(unknown_labels) == 0
     d1c = all(turns_per_speaker.get(name, 0) >= 1 for name in roster)
     d1d = len(turns_per_speaker) >= 2
-    ok = d1a and d1b and d1c and d1d
+    d1e = len(redundant) == 0
+    ok = d1a and d1b and d1c and d1d and d1e
 
     return {
         "ok": ok,
@@ -119,10 +163,12 @@ def _compute_d1(paragraphs: list[tuple[int, str]], roster: set[str]) -> dict:
         "labeled": labeled,
         "coverage": round(coverage, 4),
         "unlabeled": unlabeled,
+        "redundant": redundant,
+        "colon_leads": colon_leads,
         "unknown_labels": unknown_labels,
         "turns_per_speaker": dict(turns_per_speaker),
         "para_speaker": para_speaker,
-        "_d1a": d1a, "_d1b": d1b, "_d1c": d1c, "_d1d": d1d,
+        "_d1a": d1a, "_d1b": d1b, "_d1c": d1c, "_d1d": d1d, "_d1e": d1e,
     }
 
 
@@ -136,10 +182,11 @@ def check_labels(text: str, roster: set[str], host: str | None) -> tuple[bool, s
     if host:
         full_roster.add(host)
     paragraphs = prose_paragraphs(text)
-    d1 = _compute_d1(paragraphs, full_roster)
+    d1 = _compute_d1(paragraphs, full_roster, section_starts(text))
     detail = (
         f"labeled={d1['labeled']}/{d1['prose_paragraphs']} "
-        f"unlabeled={len(d1['unlabeled'])} unknown_labels={d1['unknown_labels'][:5]} "
+        f"unlabeled={len(d1['unlabeled'])} redundant={len(d1['redundant'])} "
+        f"unknown_labels={d1['unknown_labels'][:5]} "
         f"turns={d1['turns_per_speaker']}"
     )
     return d1["ok"], detail
@@ -305,6 +352,37 @@ def _enqueue(slug: str, issue: str, suggestion: str = "") -> None:
         pass
 
 
+def dedupe_labels(text: str, names: set[str]) -> tuple[str, int]:
+    """機械移除重複標名:與上一位講者相同、且非章首的 `名字：` 前綴刪掉。
+    只刪前綴,其餘位元不動;回 (新文字, 移除數)。"""
+    parts = re.split(r"(\n\s*\n)", text)
+    current: str | None = None
+    new_section = True
+    in_editorial = False
+    removed = 0
+    for k in range(0, len(parts), 2):
+        block = parts[k]
+        stripped = block.strip()
+        if not stripped:
+            continue
+        if HEADING_RE.match(stripped):
+            in_editorial = bool(re.search(r"延伸參考|編註|附錄", stripped))
+            new_section, current = True, None
+            continue
+        if in_editorial or IMAGE_RE.match(stripped) or _is_meta_block(stripped):
+            continue
+        lead = len(block) - len(block.lstrip())
+        m = LABEL_RE.match(block[lead:])
+        if m and (m.group(1) in names or m.group(1) in ALLOWED_EXTRA):
+            label = m.group(1)
+            if label == current and not new_section:
+                parts[k] = block[:lead] + block[lead + m.end():]
+                removed += 1
+            current = label
+        new_section = False
+    return "".join(parts), removed
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="§ S4.5.14 多講者座談對談歸屬與順序檢核")
     ap.add_argument("--session", required=True, help="sessions/<slug> 目錄")
@@ -315,6 +393,8 @@ def main() -> int:
     ap.add_argument("--host", help="主持人姓名(需配合 --speakers)")
     ap.add_argument("--report", default="dialogue_report.json")
     ap.add_argument("--label-only", action="store_true", help="只跑 D1")
+    ap.add_argument("--dedupe-labels", action="store_true",
+                    help="就地移除同講者連續段的重複 `名字：`(換人才標名),再照常檢核")
     args = ap.parse_args()
 
     session_dir = Path(args.session)
@@ -353,8 +433,12 @@ def main() -> int:
         return 2
 
     md_text = md_path.read_text(encoding="utf-8")
+    if args.dedupe_labels:
+        md_text, n = dedupe_labels(md_text, set(roster))
+        md_path.write_text(md_text, encoding="utf-8")
+        print(f"[dialogue_check] dedupe-labels:移除 {n} 個重複標名 → {md_path}")
     paragraphs = prose_paragraphs(md_text)
-    d1 = _compute_d1(paragraphs, roster)
+    d1 = _compute_d1(paragraphs, roster, section_starts(md_text))
 
     thresholds = {
         "d1_unlabeled": 0,
@@ -371,6 +455,7 @@ def main() -> int:
             "labeled": d1["labeled"],
             "coverage": d1["coverage"],
             "unlabeled": d1["unlabeled"],
+            "redundant": d1["redundant"],
             "unknown_labels": d1["unknown_labels"],
             "turns_per_speaker": d1["turns_per_speaker"],
         }
@@ -557,7 +642,7 @@ def main() -> int:
           f"D3 {'warn' if d3_warn else 'ok'}(mismatch_ratio={mismatch_ratio:.2f})")
 
     if not d1["ok"]:
-        print(f"        - D1 未過:unlabeled={len(d1['unlabeled'])} "
+        print(f"        - D1 未過:unlabeled={len(d1['unlabeled'])} redundant={len(d1['redundant'])} "
               f"unknown_labels={d1['unknown_labels'][:5]}", file=sys.stderr)
     if not d2_ok:
         reasons = []

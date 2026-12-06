@@ -463,7 +463,7 @@ dry-run 階段書尚未進 data.js,故不在收斂 loop 內呼叫;真正 deploy 
 **判定「座談」的確定性訊號**:`sessions/<slug>/reference_notes.md` 存在(人工放置 = 人工宣告,原則 9),或呼叫 `dialogue_check.py` 時顯式給 `--speakers`。無訊號的 session(單講者/舊書)一律 skip,零誤擋。
 
 **工具**:`python3 scripts/dialogue_check.py --session sessions/<slug> --book build/<書slug>/book.json`(純 stdlib、確定性、不打 LLM)。三檢:
-- **D1 歸屬覆蓋(硬)**:每個 prose 段落開頭 `名字：` ∈ roster ∪ {觀眾, 現場提問, 主持人, 全場, Discord};未標段 == 0、未知標籤 == 0、每位 roster 講者 ≥ 1 turn、相異講者 ≥ 2。
+- **D1 歸屬覆蓋(硬)— 換人才標名**:每個發言輪次(turn)的第一段開頭 `名字：` ∈ roster ∪ {觀眾, 現場提問, 主持人, 全場, Discord};同一講者連續的後續段落**不重複標名**,沿用上一位講者;每個標題後的第一段必標(讀者可能從該章進入)。未歸屬段 == 0、未知標籤 == 0、**重複標名(與上一段同講者、非章首)== 0**、每位 roster 講者 ≥ 1 turn、相異講者 ≥ 2。續段以預告語+冒號開頭(如「舉例來說：」,§ R7.2)不是標名,沿用上一位講者。重複標名用 `dialogue_check.py --dedupe-labels` 機械移除(只刪前綴)。(2026-12-06:使用者指出兩人對談每段都掛名字很冗,改為換人才標。)
 - **D2 順序 + 筆記覆蓋(硬)**:對 reference_notes.md 逐條抽罕見 anchor(ASCII 詞 / df ≤ 2 的 CJK 3–6-gram)定位到 cleaned.md 段落;覆蓋率 ≥ 0.70、落點序列 LIS 順序率 ≥ 0.85、有效 anchor ≥ 10。比 turn 序列與模糊話題錨點、不比 verbatim,故容忍 Phase B/C/D 的正當精修,但抓得到主題化重排與整塊漏記。
 - **D3 跨講者混併(警告)**:note 講者 ≠ 落點段歸屬講者的比例 > 0.10 → warn 列清單交人工複核(引述他人會天然假陽性,不硬擋)。
 
@@ -741,7 +741,7 @@ md 被手改、或 anchor 判斷漂移 → 修 anchor / 補描述後重出。
 
 僅對「`build/<slug>/book.json` 存在且任一 source session 有 reference_notes.md」的書執行(`single:true` 直接 skip;舊書零影響)。兩段合一顆結果:
 - 每個 panel source 的 `dialogue_report.json` 存在、`applicable` 且 `converged`。
-- 已部署 HTML(panel source 對應的 session-N.html):正文 `<p>` 以 `名字：`(roster ∪ 允許標籤)開頭的比例 ≥ 0.95(排除 footer/導覽模板 <p>),確認標籤活著到線上、未被出版鏈剝除。
+- 已部署 HTML(panel source 對應的 session-N.html):正文 `<p>` 可歸屬比例 ≥ 0.95(以 `名字：` 開頭,或為同一講者的續段;標題重置、`kc-meta` 副標不計;排除 footer/導覽模板 <p>),且重複標名 == 0,確認標籤活著到線上、未被出版鏈剝除。
 失敗 → 依 § S4.5.14 重跑 dialogue_check 修 cleaned.md 後重出版。
 
 ### S6.14 連結語法(2026-08-09 引入;2026-09-01 由「硬擋」改為「已支援」)
