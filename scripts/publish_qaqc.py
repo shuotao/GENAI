@@ -622,9 +622,9 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
                 body = re.sub(r"<nav\b.*?</nav>", "", body, flags=re.S)
                 # 編註/延伸參考/附錄 = 編輯性附錄,非講者對談,截斷不計入標籤覆蓋(對齊 dialogue_check)
                 body = re.split(r"<h[1-6][^>]*>[^<]*(?:延伸參考|編註|附錄)", body, maxsplit=1, flags=re.S)[0]
-                body_paras = re.findall(r"<p\b[^>]*>(.*?)</p>", body, flags=re.S)
-                total_p = len(body_paras)
-                # roster 從 speakers[src_idx].full 抽
+                # 換人才標名(2026-12-06,§ S4.5.14 D1):標題後首段必標,未標續段沿用上一位講者,
+                # 同講者重複標名 = 違規。kc-meta(場次副標)不算對談段。
+                blocks = re.findall(r"<(h[1-6]|p)\b([^>]*)>(.*?)</\1>", body, flags=re.S)
                 full = ""
                 spk = book_meta.get("speakers", [])
                 if src_idx < len(spk):
@@ -632,19 +632,32 @@ def audit_book(book: dict, shelf_id: str, pub_dir: Path) -> list[tuple]:
                 roster_names = {p.strip().replace("（主持）", "") for p in full.split("×") if p.strip()}
                 allowed_names = roster_names | {"觀眾", "現場提問", "主持人", "全場", "Discord"}
                 label_re = re.compile(
-                    r"^(?:" + "|".join(re.escape(n) for n in allowed_names) + r")："
+                    r"^(" + "|".join(re.escape(n) for n in allowed_names) + r")："
                 ) if allowed_names else None
-                labeled_p = 0
-                for inner in body_paras:
+                total_p = labeled_p = redundant_p = 0
+                current = None
+                for tag, attrs, inner in blocks:
+                    if tag != "p":
+                        current = None
+                        continue
+                    if "kc-meta" in attrs:
+                        continue
                     text = _TAG_RE.sub("", inner).strip()
-                    if label_re and label_re.match(text):
+                    total_p += 1
+                    m = label_re.match(text) if label_re else None
+                    if m:
+                        if m.group(1) == current:
+                            redundant_p += 1
+                        current = m.group(1)
                         labeled_p += 1
+                    elif current is not None:
+                        labeled_p += 1  # 同一講者續段,沿用標名
                 html_ratio = (labeled_p / total_p) if total_p else 0.0
-                html_ok = total_p > 0 and html_ratio >= 0.95
+                html_ok = total_p > 0 and html_ratio >= 0.95 and redundant_p == 0
                 if not html_ok:
                     all_ok = False
                 parts.append(f"{src_slug}: report {'converged' if report_ok else 'not converged'}, "
-                             f"html label {labeled_p}/{total_p}")
+                             f"html label {labeled_p}/{total_p} redundant {redundant_p}")
             results.append(("S6.13 座談歸屬與順序", all_ok, "; ".join(parts)))
 
     # S6.6 dropcap 不套 **bold** 開頭

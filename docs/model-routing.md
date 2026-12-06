@@ -16,7 +16,8 @@
 | 家族 | id |
 |---|---|
 | **Gemini 4 Hydrogen**(2026-11-22 實測) | `gemini-4-hydrogen-{low,medium,high,xhigh}` |
-| Gemini 4 Neon / Argon(2026-11-22 列出,未用) | `gemini-4-neon-{low,medium,high,xhigh}`、`gemini-4-argon-{low,medium,high}` |
+| **Gemini 4 Neon**(2026-12-05 起 EN→zh-TW 翻譯) | `gemini-4-neon-{low,medium,high,xhigh}` |
+| Gemini 4 Carbon / Argon(列出,未用) | `gemini-4-carbon-{low,medium,high}`、`gemini-4-argon-{low,medium,high}` |
 | Gemini Flash **3.8** | `gemini-3.8-flash-{high,medium,low}` |
 | Gemini Flash 3.7 | `gemini-3.7-flash-{high,medium,low}` |
 | Gemini Flash 3.6 | `gemini-3.6-flash-{high,medium,low}` |
@@ -43,6 +44,11 @@ Auth:Antigravity 自己的 OAuth login(`antigravity -p`)。**不是 API key 通�
 > **取代** 2026-11 的「Sonnet OCR / Haiku 聽眾 / Codex terra 講者」三向分工與
 > 「Sonnet 分組 subagent 覆核」分批任務。實測(CS329Z lec1 對照):描述 ~20 s/張、
 > 覆核 ~12 s/張,覆核結果與先前 Sonnet 人工覆核一致(±1 行)。
+
+> **2026-12-05 翻譯改 Gemini 4 Neon**(使用者指定):`scripts/lang/en/srt_translate_zhtw.py` 預設
+> `gemini-4-neon-medium`(偏好序 neon-medium → neon-low → hydrogen-medium → 3.8 flash …),
+> 並修正其 agy 呼叫的 `-p` 位置(移到最後)。實測(CS329Z 第 8 週 1,223 cue,2 工人):~30 s/40 cue 批、
+> 約 12 分鐘完成、zh_parts_check C1 1223/1223。
 
 > **2026-10-12 修正**:`describe_images.py` 的 `MODEL_PREFERENCE` 原本停在 3.6/3.7,
 > 3.8 上線後永遠不會被選到 → 長期跑在舊模型上。已改為新→舊排序並把預設提到
