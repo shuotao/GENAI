@@ -103,6 +103,9 @@ python3 scripts/session.py new <audio_file> \
     --domain parenting \
     --identity 建築師
 
+# 已有現成逐字稿(Teams/Stream 文字記錄 .vtt 或 .srt)→ 跳過 Groq(見 docs/gotchas.md #10):
+python3 scripts/session.py new <video.mp4> --transcript <transcript.vtt> --context <ctx.txt> --stop-at phase-d
+
 # 單純做 Phase A(不校稿):
 python3 SRT/qaqc_srt.py <in.srt> -o <out.srt> --domain parenting
 

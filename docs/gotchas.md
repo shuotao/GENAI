@@ -71,4 +71,20 @@
    - 解法:`session.py` 子程序一律用 `sys.executable`(常數 `PY`)。新增腳本呼叫子腳本時照此辦理,不要寫死 `"python3"`。agy 二進位同理用 `shutil.which("agy") or shutil.which("antigravity")` 找。
    - 本機 Python:`D:\green-tools\python`(embed 版、**資料夾不帶版號**,升級直接覆蓋同路徑;`import site` 已開,套件裝在使用者層 `pip install --user`),放在**使用者層** PATH 最前面,並附 `python3.exe` 複本。
 
+10. **Teams/Stream 錄影已有文字記錄 → `--transcript` 匯入,跳過 Groq(2026-12-07)**
+   - Stream 播放頁「文字記錄 → 下載 → 下載為 .vtt」可直接取得帶時間軸的逐字稿;`session.py new <mp4> --transcript <x.vtt>`
+     以 `vtt_to_srt()` 確定性轉成 `transcript.srt`(去 `<v 講者>` 標籤、`.`→`,`),metadata 記 `transcription.engine=imported`。
+   - **自動字幕錯字比 Groq 多、可能整份是簡體**(REVIT MEP Day2-下 一份 5,901 字簡體)→ Phase A 的 `s2t_normalize` 照跑;
+     Phase B 要把同課程既有 session 的 `corrections.json` 當術語表交給 agent,加重專名校正。
+   - Teams VTT 的 cue 時間可能**不單調**(同句被切成重疊 cue);`transcript.srt` 原樣保留(原則 1),下游 `para_times` 以 cleaned.srt 對時。
+   - Chrome 若設「下載前詢問儲存位置」,檔案會停在 `Downloads/*.tmp` 等對話框;位元數與 SharePoint `Length` 相符即已完整,可直接複製改名使用。
+   - 疑點交叉:只把 `corrections.json` 的待確認處剪 ±12 秒送 Groq(**不送 prompt**;短片段帶 context prompt 幾乎必吐回 prompt 幻覺),不要整場重轉。
+
+11. **書本追加場次(sources 變動)的兩個去識別化陷阱(2026-12-07,revit-mep-course 由 2 場擴為 4 場)**
+   - **圖檔前綴會位移**:`build_book_master` 依 `sources` 序加 `s1-`/`s2-`…,在前面插一場 = 舊 `s1-` 變 `s2-`。`redact.drop` 必須同步改前綴,
+     且 `build/<slug>/_imgsrc/` 與 `public/<slug>/` 的**舊圖不會自動清** → 先 `rm -rf _imgsrc` 再 build,部署前清 `public/<slug>/*.png`,否則舊前綴圖(可能是錯場次)會被一起部署。
+   - **`step45_converge.py` 會重跑 build_book_master 但不跑 redact** → dry-run 後 `publish.md`/`_imgsrc` 回到**未去識別**狀態(drop 的名單/聊天圖回來、未裁切)。
+     **dry-run 之後、部署之前一定要再跑一次 `redact_book_images.py`**,並確認 `_imgsrc` 檔數 == `publish.md` 圖片引用數、尺寸皆為 crop 後尺寸。
+   - 同次也發現線上 release 曾被別台機器更新(cs329z/admin/data.js),本地 public/ 已落後 742 檔 —— 原則 8「deploy 前從線上 release 重建 public/」不是形式,這次若直接 deploy 會把別人的更新倒退。
+
 ---

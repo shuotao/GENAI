@@ -159,6 +159,30 @@ def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subproce
                           capture_output=False)
 
 
+def vtt_to_srt(vtt: str) -> str:
+    """WebVTT(Teams/Stream 文字記錄)→ SRT。確定性(原則 6):
+    去 WEBVTT 標頭/NOTE/cue id,去 <v 講者>…</v> 等標籤,時間 '.'→','、補小時。"""
+    def _ts(t: str) -> str:
+        t = t.strip().replace(".", ",")
+        if t.count(":") == 1:
+            t = "00:" + t
+        return t
+    out, n = [], 0
+    for block in re.split(r"\r?\n\s*\r?\n", vtt.strip()):
+        lines = [l for l in block.splitlines() if l.strip()]
+        idx = next((i for i, l in enumerate(lines) if "-->" in l), None)
+        if idx is None:
+            continue  # WEBVTT 標頭、NOTE、STYLE
+        a, b = lines[idx].split("-->", 1)
+        b = b.strip().split()[0]
+        text = " ".join(re.sub(r"<[^>]+>", "", l).strip() for l in lines[idx + 1:]).strip()
+        if not text:
+            continue
+        n += 1
+        out.append(f"{n}\n{_ts(a)} --> {_ts(b)}\n{text}\n")
+    return "\n".join(out)
+
+
 def new_session(args):
     # 0. Engine routing — 第一件事:確認誰在叫我,印出 routing 決策
     engine = resolve_engine(args)
@@ -210,44 +234,60 @@ def new_session(args):
         "identity": args.identity,
     }
 
-    # 4. Groq transcription
+    # 4. Groq transcription(或 --transcript 匯入現成 SRT/VTT,跳過 Groq)
     t0 = time.time()
     transcript = sdir / "transcript.srt"
-    # groq_transcribe.py signature: <media> [output_dir] [context_file]
-    # We want output to be named transcript.srt (not <stem>.srt), so we handle rename.
-    run([PY, str(GROQ_SCRIPT), str(src_link), str(sdir), str(ctx_path), args.lang])
-    # groq script outputs <stem>.srt — since we symlinked to source.<ext>, stem = "source"
-    groq_out = sdir / "source.srt"
-    if groq_out.exists():
-        groq_out.rename(transcript)
-    if not transcript.exists():
-        print(f"[session] ERROR: Groq did not produce transcript.srt", file=sys.stderr)
-        meta["error"] = "groq_transcription_failed"
-        (sdir / "metadata.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2),
-                                            encoding="utf-8")
-        sys.exit(3)
-    # 覆蓋率閘門報告(groq_transcribe.py 寫 <stem>.transcribe_report.json)→ 併入 metadata
-    groq_report = sdir / "source.transcribe_report.json"
     transcribe_unresolved = []
-    if groq_report.exists():
-        rep = json.loads(groq_report.read_text(encoding="utf-8"))
-        groq_report.rename(sdir / "transcribe_report.json")
-        transcribe_unresolved = rep.get("unresolved", [])
-        meta["transcription"] = {
-            "prompt_mode": rep.get("prompt_mode"),
-            "coverage_fallback": rep.get("coverage_fallback"),
-            "gate_version": rep.get("gate_version"),
-            "chunks_selected": {str(c.get("chunk")): c.get("selected") for c in rep.get("chunks", [])},
-            "unresolved_chunks": [u["chunk"] for u in transcribe_unresolved],
-            "review_ranges": sum(len(u.get("review_ranges", [])) for u in transcribe_unresolved),
-            "report": "transcribe_report.json",
-        }
-        if transcribe_unresolved:
-            print(f"[session] ⚠ transcription coverage: chunk(s) {[u['chunk'] for u in transcribe_unresolved]} "
-                  f"flagged — see transcribe_report.json (Phase B marker carries the pointer)", file=sys.stderr)
-    groq_secs = round(time.time() - t0, 1)
-    print(f"[session] transcript.srt saved ({transcript.stat().st_size} bytes, "
-          f"{groq_secs}s)")
+    if args.transcript:
+        src_tr = Path(args.transcript).resolve()
+        if not src_tr.exists():
+            print(f"Transcript not found: {src_tr}", file=sys.stderr)
+            sys.exit(1)
+        raw = src_tr.read_text(encoding="utf-8-sig")
+        if src_tr.suffix.lower() == ".vtt":
+            transcript.write_text(vtt_to_srt(raw), encoding="utf-8")
+        else:
+            transcript.write_text(raw, encoding="utf-8")
+        meta["transcription"] = {"engine": "imported", "source_file": src_tr.name,
+                                 "format": src_tr.suffix.lower().lstrip(".")}
+        groq_secs = 0.0
+        print(f"[session] transcript.srt imported from {src_tr.name} "
+              f"({transcript.stat().st_size} bytes) — Groq skipped")
+    else:
+        # groq_transcribe.py signature: <media> [output_dir] [context_file]
+        # We want output to be named transcript.srt (not <stem>.srt), so we handle rename.
+        run([PY, str(GROQ_SCRIPT), str(src_link), str(sdir), str(ctx_path), args.lang])
+        # groq script outputs <stem>.srt — since we symlinked to source.<ext>, stem = "source"
+        groq_out = sdir / "source.srt"
+        if groq_out.exists():
+            groq_out.rename(transcript)
+        if not transcript.exists():
+            print(f"[session] ERROR: Groq did not produce transcript.srt", file=sys.stderr)
+            meta["error"] = "groq_transcription_failed"
+            (sdir / "metadata.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2),
+                                                encoding="utf-8")
+            sys.exit(3)
+        # 覆蓋率閘門報告(groq_transcribe.py 寫 <stem>.transcribe_report.json)→ 併入 metadata
+        groq_report = sdir / "source.transcribe_report.json"
+        if groq_report.exists():
+            rep = json.loads(groq_report.read_text(encoding="utf-8"))
+            groq_report.rename(sdir / "transcribe_report.json")
+            transcribe_unresolved = rep.get("unresolved", [])
+            meta["transcription"] = {
+                "prompt_mode": rep.get("prompt_mode"),
+                "coverage_fallback": rep.get("coverage_fallback"),
+                "gate_version": rep.get("gate_version"),
+                "chunks_selected": {str(c.get("chunk")): c.get("selected") for c in rep.get("chunks", [])},
+                "unresolved_chunks": [u["chunk"] for u in transcribe_unresolved],
+                "review_ranges": sum(len(u.get("review_ranges", [])) for u in transcribe_unresolved),
+                "report": "transcribe_report.json",
+            }
+            if transcribe_unresolved:
+                print(f"[session] ⚠ transcription coverage: chunk(s) {[u['chunk'] for u in transcribe_unresolved]} "
+                      f"flagged — see transcribe_report.json (Phase B marker carries the pointer)", file=sys.stderr)
+        groq_secs = round(time.time() - t0, 1)
+        print(f"[session] transcript.srt saved ({transcript.stat().st_size} bytes, "
+              f"{groq_secs}s)")
 
     original_metrics = srt_effective_chars(transcript)
     lang = args.lang if args.lang != "auto" else detect_transcript_lang(transcript)
@@ -801,6 +841,10 @@ def main():
                           "en → 原文轉錄、srt_clean_md 清理,Phase B 以 agy headless 翻成 zh-TW")
     new.add_argument("--translate-model", default=None,
                      help="英文場 Phase B 翻譯用的 agy 模型(`agy models` 可列)")
+    new.add_argument("--transcript", default=None,
+                     help="現成逐字稿(.srt 或 Teams/Stream 的 .vtt)→ 直接當 transcript.srt,"
+                          "跳過 Groq 轉錄。VTT 以 vtt_to_srt() 確定性轉換(去 <v 講者> 標籤)。"
+                          "自動字幕錯字多,Phase A 字典 + Phase B 校正照常。")
     new.add_argument("--dry-run", action="store_true",
                      help="Just print engine routing decision and exit (no Groq/no API)")
 

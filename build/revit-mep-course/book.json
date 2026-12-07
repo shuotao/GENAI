@@ -6,36 +6,68 @@
   "state": "A",
   "recommended_mode": "multipage",
   "sources": [
+    "sessions/2026-12-07_Day1-REVIT基本介面介紹消防系統-上",
     "sessions/2026-12-02_Day1-REVIT基本介面介紹消防系統",
-    "build/revit-mep-course/_stage/2026-12-02_Day2給排水系統"
+    "build/revit-mep-course/_stage/2026-12-02_Day2給排水系統",
+    "build/revit-mep-course/_stage/2026-12-07_Day2給排水系統-下"
   ],
-  "_note": "State A 要求每檔恰 1 個 # 講題;Day2 的 cleaned.md 沒有 #,故在 build/revit-mep-course/_stage/<同名 session>/ 放一份「補 1 行 # 標題 + 複製 images/」的副本(該 # 行在 build 時即被丟棄,正文零改動;session 本身不動)。目錄名必須與 session 同名,publish_qaqc 的 S6.11 才會以 Path(src).name 對回 sessions/<name>/image_notes.json。_stage 被 gitignore,重建指令見 _rebuild。",
-  "_rebuild": "S=build/revit-mep-course/_stage/2026-12-02_Day2給排水系統; mkdir -p $S && { printf '# Day2 給排水系統\\n\\n'; cat sessions/2026-12-02_Day2給排水系統/cleaned.md; } > $S/cleaned.md && cp -r sessions/2026-12-02_Day2給排水系統/images $S/",
+  "_note": "State A 要求每檔恰 1 個 # 講題;Day2 上/下兩場的 cleaned.md 沒有 #,故在 build/revit-mep-course/_stage/<同名 session>/ 放一份「補 1 行 # 標題 + 複製 images/」的副本(該 # 行在 build 時即被丟棄,正文零改動;session 本身不動)。目錄名必須與 session 同名,publish_qaqc 的 S6.11 才會以 Path(src).name 對回 sessions/<name>/image_notes.json。_stage 被 gitignore,重建指令見 _rebuild。",
+  "_rebuild": "for N in 2026-12-02_Day2給排水系統:'Day2 給排水系統（上）' 2026-12-07_Day2給排水系統-下:'Day2 給排水系統（下）'; do D=${N%%:*}; T=${N#*:}; S=build/revit-mep-course/_stage/$D; rm -rf $S; mkdir -p $S && { printf '# %s\n\n' \"$T\"; cat sessions/$D/cleaned.md; } > $S/cleaned.md && cp -r sessions/$D/images $S/; done",
   "redact": {
-    "_why": "Teams 錄影:右側與會者欄(學員姓名/頭像)、工作列、講者名牌一律裁掉;整張是與會者名單/會議聊天的截圖剔除。build 後必跑 scripts/redact_book_images.py。",
-    "from_size": [1568, 882],
-    "crop": [0, 55, 1368, 792],
+    "_why": "Teams 錄影:右側與會者欄(學員姓名/頭像)、工作列、講者名牌一律裁掉;整張是與會者名單/會議聊天的截圖剔除。build 後必跑 scripts/redact_book_images.py。 s4-02h57m05s/02h57m16s 為 OITC 內部 CRM 行事曆(客戶名/業務行程)一併剔除。",
+    "from_size": [
+      1568,
+      882
+    ],
+    "crop": [
+      0,
+      55,
+      1368,
+      792
+    ],
     "drop": [
-      "s1-frame_00h00m04s.png",
-      "s1-frame_00h22m20s.png",
-      "s1-frame_01h27m39s.png",
-      "s1-frame_03h55m14s.png",
-      "s2-frame_00h00m03s.png",
-      "s2-frame_02h09m28s.png"
+      "s1-frame_00h00m03s.png",
+      "s1-frame_00h16m13s.png",
+      "s1-frame_00h22m09s.png",
+      "s1-frame_00h37m05s.png",
+      "s1-frame_00h45m42s.png",
+      "s1-frame_01h54m17s.png",
+      "s1-frame_02h16m46s.png",
+      "s2-frame_00h00m04s.png",
+      "s2-frame_00h22m20s.png",
+      "s2-frame_01h27m39s.png",
+      "s2-frame_03h55m14s.png",
+      "s3-frame_00h00m03s.png",
+      "s3-frame_02h09m28s.png",
+      "s4-frame_02h57m05s.png",
+      "s4-frame_02h57m16s.png",
+      "s4-frame_03h51m24s.png"
     ]
   },
   "speakers": [
     {
-      "category": "Day1（11/27 線上）",
+      "category": "Day1 上午（11/27 線上）",
       "name": "OITC 講師",
       "full": "OITC 講師 · Autodesk Revit MEP 教育訓練",
-      "talk": "REVIT 基本介面介紹＋消防系統"
+      "talk": "REVIT 基本介面介紹＋消防系統（上）"
     },
     {
-      "category": "Day2（11/30 線上）",
+      "category": "Day1 下午（11/27 線上）",
       "name": "OITC 講師",
       "full": "OITC 講師 · Autodesk Revit MEP 教育訓練",
-      "talk": "給排水系統"
+      "talk": "REVIT 基本介面介紹＋消防系統（下）"
+    },
+    {
+      "category": "Day2 上午（11/30 線上）",
+      "name": "OITC 講師",
+      "full": "OITC 講師 · Autodesk Revit MEP 教育訓練",
+      "talk": "給排水系統（上）"
+    },
+    {
+      "category": "Day2 下午（11/30 線上）",
+      "name": "OITC 講師",
+      "full": "OITC 講師 · Autodesk Revit MEP 教育訓練",
+      "talk": "給排水系統（下）"
     }
   ],
   "venue": "OITC 線上課程 · Teams 錄影",
