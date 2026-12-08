@@ -8,7 +8,9 @@
   "redact": {
     "from_size": [1568, 882],        # 只裁「仍是原尺寸」的圖 → 重跑不會二次裁切
     "crop": [0, 55, 1368, 792],      # (left, top, right, bottom):留 Revit 視窗,去右側與會者欄/工作列/講者名牌
-    "drop": ["s1-frame_….png", …]    # 整張是會議畫面(名單/聊天)→ 從 publish.md 移除該圖行並刪檔
+    "drop": ["s1-frame_….png", …],   # 整張是會議畫面(名單/聊天)→ 從 publish.md 移除該圖行並刪檔
+    "mask": [{"files": ["s1-frame_….png"], "box": [l, t, r, b], "color": [64, 64, 64]}]
+                                     # 局部塗色塊(如軟體起始頁露出的登入 email);冪等
   }
 
 用法:python3 scripts/redact_book_images.py --book build/<slug>/book.json
@@ -63,7 +65,21 @@ def main() -> int:
                     continue
                 im.crop(tuple(crop)).save(f)
             cropped += 1
-    print(f"[redact] 剔除 {removed} 張圖行(drop={len(drop)});裁切 {cropped} 張 → {img_dir}")
+    # mask:局部塗實心色塊(冪等;座標以「該圖目前尺寸」為準,與 crop 不併用於同一張)
+    masked = 0
+    for rule in cfg.get("mask", []):
+        box, color = tuple(rule["box"]), tuple(rule.get("color", (64, 64, 64)))
+        for name in rule["files"]:
+            f = img_dir / name
+            if not f.exists():
+                print(f"[redact] ⚠ mask 目標不存在:{name}", file=sys.stderr)
+                continue
+            with Image.open(f) as im:
+                im = im.convert("RGB")
+                im.paste(color, box)
+                im.save(f)
+            masked += 1
+    print(f"[redact] 剔除 {removed} 張圖行(drop={len(drop)});裁切 {cropped} 張;遮蔽 {masked} 張 → {img_dir}")
     return 0
 
 

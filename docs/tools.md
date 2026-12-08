@@ -12,7 +12,7 @@
 | `scripts/build_genai2026_day1.py` | **歷史/無法執行**:寫死 macOS 路徑 `/Users/shuotaochiang/Desktop/study/GenAI2026_day1的七場.md`(該 master 不在本 repo)。已由 `build_book_master.py` 取代,僅留作先例。 |
 | `scripts/build_genai2026_day2.py` | **歷史/無法執行**:同上(master「GenAI2026_day2的全天.md」不在 repo)。已由 `build_book_master.py` 取代。 |
 | `scripts/classify_session.py` | Step 4.5 場次狀態分類器（確定性,無 LLM — 見 CLAUDE.md 原則 6 / prompts/publish_qaqc.md § S4.5.13）。 |
-| `scripts/redact_book_images.py` | Step 4.5 出版前圖片去識別:依 `build/<slug>/book.json` 的 `redact`(`from_size`/`crop`/`drop`)裁掉與會者欄/聊天、剔除整張會議畫面;只動 `build/<slug>/`,不碰 sessions(冪等)。 |
+| `scripts/redact_book_images.py` | Step 4.5 出版前圖片去識別:依 `build/<slug>/book.json` 的 `redact`(`from_size`/`crop`/`drop`/`mask`)裁掉與會者欄/聊天、剔除整張會議畫面、局部塗色塊遮蔽(如登入 email、標題列帳號名);只動 `build/<slug>/`,不碰 sessions(冪等)。 |
 | `scripts/compare_placement.py` | 比對一組放置(anchors: deck→after_ci)與 ground-truth,算語意相符率。 |
 | `scripts/compress_images.py` | 壓縮 + EXIF 自動轉正圖片到目標目錄(不改原檔)。Step 5 出版前用,省 Firebase 流量。 |
 | `scripts/extract_frames.py` | extract_frames.py — 影片 ffmpeg 場景偵測截圖(含 `t_sec`),供依時間插圖。 |

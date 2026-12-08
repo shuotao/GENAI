@@ -1,0 +1,108 @@
+{
+  "slug": "p3d-course",
+  "title": "Plant 3D 系列課程",
+  "subtitle": "Autodesk AutoCAD Plant 3D 教育訓練｜操作介面、P&ID、3D 配管、ISO 圖與自訂元件、Revit P&ID Modeler",
+  "shelf": "reading",
+  "state": "A",
+  "recommended_mode": "multipage",
+  "sources": [
+    "sessions/2026-12-08_P3D-01操作介面介紹",
+    "sessions/2026-12-08_P3D-02PID設計",
+    "sessions/2026-12-08_P3D-03Plant3D設計",
+    "sessions/2026-12-08_P3D-04ISO圖與自訂元件",
+    "sessions/2026-12-08_P3D-05RevitPIDModeler"
+  ],
+  "_note": "5 支 YouTube 教學影片(Plant 3D Training 2–5 + Revit P&ID Modeler),Groq 無 prompt 轉錄,截圖以 extract_frames 場景偵測(--min-gap 8 --max-frames 120)。每個 session 的 cleaned.md 檔頂恰 1 個 # 講題(State A)。",
+  "redact": {
+    "_why": "YouTube 螢幕錄影,無 Teams 與會者欄故不裁切。Plant 3D 起始頁右側 Welcome 面板露出講師登入 email → mask;與課程無關或無資訊量的畫面(瀏覽器首頁 Google Doodle、空白桌面、空白分頁、淡出的 PowerPoint 起始頁)剔除。",
+    "drop": [
+      "s2-frame_00h01m59s.png",
+      "s2-frame_01h49m29s.png",
+      "s2-frame_02h37m24s.png",
+      "s3-frame_00h38m38s.png",
+      "s3-frame_00h54m10s.png",
+      "s4-frame_01h23m40s.png",
+      "s4-frame_01h59m04s.png",
+      "s5-frame_00h24m25s.png"
+    ],
+    "mask": [
+      {
+        "files": [
+          "s1-frame_00h00m45s.png",
+          "s1-frame_00h02m06s.png",
+          "s1-frame_00h02m56s.png",
+          "s1-frame_00h03m36s.png",
+          "s1-frame_00h05m02s.png",
+          "s1-frame_00h19m34s.png",
+          "s1-frame_00h27m07s.png",
+          "s1-frame_00h32m23s.png"
+        ],
+        "box": [738, 326, 936, 370],
+        "color": [205, 205, 205]
+      },
+      {
+        "_what": "第 1 講 AutoCAD Plant 3D 2016 標題列的 Autodesk 帳號名",
+        "files": ["s1-frame_00h00m45s.png", "s1-frame_00h02m06s.png", "s1-frame_00h02m56s.png", "s1-frame_00h03m36s.png", "s1-frame_00h04m20s.png", "s1-frame_00h05m02s.png", "s1-frame_00h14m00s.png", "s1-frame_00h14m14s.png", "s1-frame_00h15m49s.png", "s1-frame_00h16m21s.png", "s1-frame_00h17m05s.png", "s1-frame_00h18m21s.png", "s1-frame_00h19m34s.png", "s1-frame_00h27m07s.png", "s1-frame_00h32m23s.png", "s1-frame_00h32m33s.png", "s1-frame_00h34m13s.png", "s1-frame_00h36m16s.png"],
+        "box": [690, 1, 778, 15],
+        "color": [112, 113, 117]
+      },
+      {
+        "_what": "第 5 講 AutoCAD 2025 標題列的 Autodesk 帳號名",
+        "files": ["s5-frame_00h04m00s.png", "s5-frame_00h05m09s.png", "s5-frame_00h06m36s.png", "s5-frame_00h18m03s.png"],
+        "box": [888, 2, 1000, 26],
+        "color": [33, 38, 49]
+      },
+      {
+        "files": ["s5-frame_00h12m20s.png"],
+        "box": [853, 2, 965, 26],
+        "color": [33, 38, 49]
+      },
+      {
+        "_what": "第 5 講 Revit 2025 標題列的 Autodesk 帳號名",
+        "files": ["s5-frame_00h20m30s.png", "s5-frame_00h20m42s.png"],
+        "box": [958, 2, 1064, 26],
+        "color": [211, 210, 213]
+      },
+      {
+        "_what": "第 5 講起始頁「連接」面板的登入 email",
+        "files": ["s5-frame_00h04m00s.png", "s5-frame_00h05m09s.png", "s5-frame_00h06m36s.png", "s5-frame_00h18m03s.png"],
+        "box": [1196, 336, 1280, 404],
+        "color": [58, 66, 82]
+      }
+    ]
+  },
+  "speakers": [
+    {
+      "category": "第 1 講",
+      "name": "Plant 3D 講師",
+      "full": "Plant 3D 講師 · Autodesk AutoCAD Plant 3D 教育訓練",
+      "talk": "Training 2：操作介面介紹"
+    },
+    {
+      "category": "第 2 講",
+      "name": "Plant 3D 講師",
+      "full": "Plant 3D 講師 · Autodesk AutoCAD Plant 3D 教育訓練",
+      "talk": "Training 3：P&ID 設計"
+    },
+    {
+      "category": "第 3 講",
+      "name": "Plant 3D 講師",
+      "full": "Plant 3D 講師 · Autodesk AutoCAD Plant 3D 教育訓練",
+      "talk": "Training 4：Plant 3D 設計"
+    },
+    {
+      "category": "第 4 講",
+      "name": "Plant 3D 講師",
+      "full": "Plant 3D 講師 · Autodesk AutoCAD Plant 3D 教育訓練",
+      "talk": "Training 5：ISO 圖與自訂元件"
+    },
+    {
+      "category": "第 5 講",
+      "name": "Plant 3D 講師",
+      "full": "Plant 3D 講師 · Autodesk Revit P&ID Modeler",
+      "talk": "Revit P&ID Modeler"
+    }
+  ],
+  "venue": "Plant 3D 教學影片 · 螢幕錄影",
+  "date": "2026.12.08"
+}

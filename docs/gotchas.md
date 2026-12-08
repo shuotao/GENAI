@@ -87,4 +87,10 @@
      **dry-run 之後、部署之前一定要再跑一次 `redact_book_images.py`**,並確認 `_imgsrc` 檔數 == `publish.md` 圖片引用數、尺寸皆為 crop 後尺寸。
    - 同次也發現線上 release 曾被別台機器更新(cs329z/admin/data.js),本地 public/ 已落後 742 檔 —— 原則 8「deploy 前從線上 release 重建 public/」不是形式,這次若直接 deploy 會把別人的更新倒退。
 
+12. **講師自己的螢幕錄影也有個資:Autodesk 起始頁與標題列(2026-12-08,p3d-course)**
+   - 沒有 Teams 側欄不代表乾淨:Plant 3D/AutoCAD 起始頁的 Welcome/「連接」面板印出**登入 email**,標題列印出 **Autodesk 帳號名**;Outlook 收件匣、瀏覽器首頁也會被場景偵測抓進來。
+   - 找法:`image_notes.json` 的 OCR(`text_in_image`)grep `@`/`Welcome`/帳號名,只看**已插入**的圖;標題列要另外裁上緣拼成一張人工看(OCR 會漏)。
+   - 處理:`book.json` `redact.mask`(`files` + `box` + `color`,冪等;座標以該圖原尺寸)局部塗色塊,離題整張用 `drop`。同 Gotcha #11:converge 之後要再跑一次 redact。
+   - `firebase` 的 file hash 是 gzip 後 sha256,本機用 Python zlib 算不出同值(gzip 標頭差異)→ 比對 public/ 與線上 release 改用「路徑集合相同 + 抽樣下載逐位元比對」。Windows checkout 的 `admin/*` 是 CRLF,與線上 LF 不同但內容一致,deploy 後會顯示為 changed。
+
 ---
