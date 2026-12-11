@@ -1,0 +1,32 @@
+{
+  "slug": "webconf-2026-day1",
+  "title": "WebConf Taiwan 2026 · Day 1",
+  "subtitle": "九場實錄 · 從 AI 重塑組織到 Agentic Coding、harness 與身分資安",
+  "shelf": "seminar",
+  "state": "A",
+  "recommended_mode": "multipage",
+  "sources": [
+    "2026-12-11_webconf-gipi-you-shufan",
+    "2026-12-11_webconf-cai-chengxuan",
+    "2026-12-11_webconf-yin-xiangzhi",
+    "2026-12-11_webconf-justin-xiao",
+    "2026-12-11_webconf-steven-shen",
+    "2026-12-11_webconf-will-baoge",
+    "2026-12-11_webconf-chen-zhengwei",
+    "2026-12-11_webconf-bo-yi-wu",
+    "2026-12-11_webconf-kid-shih"
+  ],
+  "speakers": [
+    {"category": "產業應用", "name": "Gipi 游舒帆", "full": "Gipi 游舒帆 · M 棟", "talk": "AI x 傳產，AI 如何重塑組織"},
+    {"category": "Frontend", "name": "蔡承軒", "full": "蔡承軒 · F 棟（僅前段）", "talk": "Web a11y: For Humans, and Now AI"},
+    {"category": "AI", "name": "尹相志", "full": "尹相志 · M 棟（缺開頭約 15 分鐘）", "talk": "所有靠人類自律來實現的 tokens 節費都是徒勞無功的"},
+    {"category": "軟體設計", "name": "Justin 蕭晊莛", "full": "Justin 蕭晊莛 · M 棟", "talk": "從 AI Coding 到 Agentic Coding 的阻礙與成果"},
+    {"category": "產品思維", "name": "Steven Shen", "full": "Steven Shen · A2 棟", "talk": "第二次創業：兩個人的 AI Native Company"},
+    {"category": "Frontend", "name": "Will 保哥", "full": "Will 保哥 · M 棟", "talk": "頁問背後的秘密：自製 harness 的心得分享"},
+    {"category": "DevOps", "name": "陳正瑋（艦長）", "full": "陳正瑋（艦長） · F 棟", "talk": "Code 不用你寫了，然後呢？Agent 很新，問題很老"},
+    {"category": "Backend", "name": "Bo Yi Wu", "full": "Bo Yi Wu · M 棟", "talk": "兩年長出近 500 個 AI 專案，我們如何守住身分、品質與資安"},
+    {"category": "團隊管理", "name": "Kid Shih", "full": "Kid Shih · F 棟", "talk": "我們都變快了，然後呢？——Agent 導入後，組織怎麼接得住"}
+  ],
+  "venue": "瓶蓋工廠台北製造所",
+  "date": "2026-12-11"
+}

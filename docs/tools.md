@@ -35,6 +35,8 @@
 | `scripts/normalize_punctuation.py` | Phase C 全形化(確定性,非 LLM)— SSoT: prompts/qaqc_core_rules.md § R7.1 |
 | `scripts/optimize_demo_video.py` | Optimize an MP4 demo video for click-to-play use on goodedunote. |
 | `scripts/para_times.py` | para_times.py — cleaned.md 每行對回 SRT 時間(影片截圖依時間插圖用)。 |
+| `scripts/photos_to_frames.py` | photos_to_frames.py — 手機現場照片依 EXIF 拍攝時間 − 錄音開始 → images/ + frames.json(接 anchors_by_time 依時間插圖)。 |
+| `scripts/check_cleaned_vs_srt.py` | check_cleaned_vs_srt.py — cleaned.md 對 transcript.srt 驗收:去 [聽不清] 同口徑字數比、段長、半形、圖片保留、逐字 diff 抓漏句。 |
 | `scripts/para_len_check.py` | para_len_check.py — Phase B 段落長度量測(§ R2.1:目標每段 60~120 CJK 字,寧短勿長)。 |
 | `scripts/phase_d_check.py` | phase_d_check.py — Phase D「只插入、不改寫」的機械證明(§ R8.2)。 |
 | `scripts/pipeline_logger.py` | pipeline_logger.py — 「log → check → return-and-improvement」自動化迴圈的基座。 |
